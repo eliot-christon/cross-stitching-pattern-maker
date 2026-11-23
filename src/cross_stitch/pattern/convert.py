@@ -40,7 +40,7 @@ from cross_stitch.pattern.cleanup import limit_threads
 from cross_stitch.pattern.model import EMPTY, Pattern, build_pattern, check_fabric_count
 from cross_stitch.threads import Thread, nearest_dmc_lab
 
-__all__ = ["OPAQUE_THRESHOLD", "convert_image", "stitch_height"]
+__all__ = ["OPAQUE_THRESHOLD", "convert_image", "distinct_colours", "stitch_height"]
 
 OPAQUE_THRESHOLD = 128
 """Lowest averaged alpha (0-255) of a stitched cell; below it the cell is empty."""
@@ -87,16 +87,27 @@ def convert_image(
     cells = np.asarray(rgba.resize((width, height), Image.Resampling.BOX), dtype=np.uint8)
 
     stitched = cells[..., 3] >= OPAQUE_THRESHOLD
-    colours, inverse, counts = np.unique(
-        cells[stitched][:, :3], axis=0, return_inverse=True, return_counts=True
-    )
+    colours, inverse, counts = distinct_colours(cells[stitched][:, :3])
     grid = np.full((height, width), EMPTY, dtype=np.intp)
     if len(colours) == 0:
         return build_pattern(grid, [], fabric_count)
 
     labels, threads = _match_colours(colours, counts.astype(np.float64), max_colours)
-    grid[stitched] = labels[inverse.reshape(-1)]
+    grid[stitched] = labels[inverse]
     return limit_threads(build_pattern(grid, threads, fabric_count), max_colours)
+
+
+def distinct_colours(
+    rgb: npt.NDArray[np.uint8],
+) -> tuple[npt.NDArray[np.uint8], IndexArray, IndexArray]:
+    """The distinct rows of `rgb` (N, 3) in ascending (R, G, B) order, the index of each
+    row's colour among them (N,), and how many rows hold each: `np.unique(rgb, axis=0,
+    return_inverse=True, return_counts=True)`, from one integer per colour, which sorts in
+    that order and is many times faster than comparing rows."""
+    packed = (rgb[:, 0].astype(np.int32) << 16) | (rgb[:, 1].astype(np.int32) << 8) | rgb[:, 2]
+    values, inverse, counts = np.unique(packed, return_inverse=True, return_counts=True)
+    colours = np.stack([values >> 16, (values >> 8) & 0xFF, values & 0xFF], axis=1)
+    return colours.astype(np.uint8), inverse.astype(np.intp), counts.astype(np.intp)
 
 
 def _match_colours(
@@ -158,14 +169,16 @@ def _weighted_sums(
 
 
 def _nearest_centroid(points: FloatArray, centroids: FloatArray) -> IndexArray:
-    """Index of the nearest centroid (Euclidean in Lab) for each point; ties go low."""
+    """Index of the nearest centroid (Euclidean in Lab) for each point; ties go low.
+
+    A point's squared distance to centroid c is |p|^2 - 2 p.c + |c|^2; |p|^2 is the same
+    for every centroid, so the smallest |c|^2 - 2 p.c picks the nearest, from one matrix
+    product. Equal centroids give equal values, so an exact tie still goes low."""
+    norms = (centroids**2).sum(axis=1)
     labels = np.empty(len(points), dtype=np.intp)
     for start in range(0, len(points), _CHUNK):
         chunk = points[start : start + _CHUNK]
-        distances = np.zeros((len(chunk), len(centroids)))
-        for axis in range(3):
-            distances += np.subtract.outer(chunk[:, axis], centroids[:, axis]) ** 2
-        labels[start : start + _CHUNK] = np.argmin(distances, axis=1)
+        labels[start : start + _CHUNK] = np.argmin(norms - 2 * (chunk @ centroids.T), axis=1)
     return labels
 
 

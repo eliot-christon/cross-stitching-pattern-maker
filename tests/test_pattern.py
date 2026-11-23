@@ -9,6 +9,7 @@ import dataclasses
 import math
 
 import numpy as np
+import numpy.typing as npt
 import pytest
 from PIL import Image
 
@@ -20,6 +21,7 @@ from cross_stitch.pattern import (
     skeins_needed,
     stitches_per_skein,
 )
+from cross_stitch.pattern.convert import _CHUNK, _nearest_centroid, distinct_colours
 from cross_stitch.threads import dmc_thread
 
 type Rgb = tuple[int, int, int]
@@ -632,3 +634,133 @@ def test_patterns_compare_by_identity_without_raising() -> None:
 def test_an_image_without_pixels_raises_value_error(size: tuple[int, int]) -> None:
     with pytest.raises(ValueError, match="empty"):
         convert_image(Image.new("RGB", size), width=4, max_colours=2)
+
+
+# ---------------------------------------------------------- distinct colours of the cells
+
+
+def _channel_extremes() -> npt.NDArray[np.uint8]:
+    """Colours at 0, 1, 254 and 255 on each channel, scrambled and repeated: where an
+    order of the colours as one number per colour can go wrong."""
+    levels = [0, 1, 254, 255]
+    rows = [(r, g, b) for r in levels for g in levels for b in levels]
+    order = np.random.default_rng(31).permutation(np.repeat(np.arange(len(rows)), 3))
+    scrambled: npt.NDArray[np.uint8] = np.array(rows, dtype=np.uint8)[order]
+    return scrambled
+
+
+DISTINCT_INPUTS: dict[str, npt.NDArray[np.uint8]] = {
+    "noise": np.random.default_rng(32).integers(0, 256, size=(200 * 200, 3), dtype=np.uint8),
+    "few-levels": (np.random.default_rng(33).integers(0, 3, size=(5000, 3)) * 127).astype(np.uint8),
+    "channel-extremes": _channel_extremes(),
+    "one-colour": np.full((7, 3), 200, dtype=np.uint8),
+    "one-cell": np.array([[1, 2, 3]], dtype=np.uint8),
+    "no-cell": np.zeros((0, 3), dtype=np.uint8),
+}
+
+
+@pytest.mark.parametrize("rgb", DISTINCT_INPUTS.values(), ids=DISTINCT_INPUTS.keys())
+def test_distinct_colours_are_those_of_unique_rows(rgb: npt.NDArray[np.uint8]) -> None:
+    colours, inverse, counts = distinct_colours(rgb)
+    expected_colours, expected_inverse, expected_counts = np.unique(
+        rgb, axis=0, return_inverse=True, return_counts=True
+    )
+    assert colours.dtype == np.uint8
+    assert np.array_equal(colours, expected_colours)
+    assert np.array_equal(inverse.reshape(-1), expected_inverse.reshape(-1))
+    assert np.array_equal(counts, expected_counts)
+
+
+EXACT_CODES = ["310", "321", "797", "Blanc", "3865", "01", "35", "150", "B5200", "Ecru"]
+
+
+def test_scattered_thread_colours_land_cell_for_cell_around_transparent_cells() -> None:
+    # Ten DMC colours scattered at random, a cell in eleven transparent (any colour under
+    # an alpha below 128): at its own width each cell keeps its colour, and with as many
+    # colours allowed as there are, each lands on its own thread.
+    rng = np.random.default_rng(34)
+    choice = rng.integers(-1, len(EXACT_CODES), size=(20, 30))
+    palette = np.array([(*_rgb(code), 255) for code in EXACT_CODES], dtype=np.uint8)
+    pixels = palette[np.maximum(choice, 0)]
+    under = rng.integers(0, 256, size=(int(np.count_nonzero(choice < 0)), 4), dtype=np.uint8)
+    under[:, 3] %= 128
+    pixels[choice < 0] = under
+    pattern = convert_image(
+        Image.fromarray(pixels, mode="RGBA"), width=30, max_colours=len(EXACT_CODES)
+    )
+    expected = [[EXACT_CODES[index] if index >= 0 else "" for index in row] for row in choice]
+    assert _code_grid(pattern) == expected
+    _assert_counts_add_up(pattern)
+
+
+def test_cells_of_one_colour_share_one_entry_in_a_noisy_image_with_transparency() -> None:
+    # 6 levels per channel over 2000 cells: colours repeat, more than max colours, so
+    # k-means runs; about half the cells are transparent.
+    rng = np.random.default_rng(35)
+    pixels = rng.integers(0, 256, size=(40, 50, 4), dtype=np.uint8)
+    pixels[..., :3] = pixels[..., :3] // 43 * 51
+    pattern = convert_image(Image.fromarray(pixels, mode="RGBA"), width=50, max_colours=12)
+    stitched = pixels[..., 3] >= 128
+    assert np.array_equal(pattern.grid == EMPTY, ~stitched)
+    rgb = pixels[..., :3][stitched]
+    labels = pattern.grid[stitched]
+    colours = np.unique(rgb, axis=0)
+    assert len(colours) > 12
+    for colour in colours:
+        assert len(np.unique(labels[np.all(rgb == colour, axis=1)])) == 1, colour
+    _assert_counts_add_up(pattern)
+
+
+# ------------------------------------------------------------------- nearest centroid
+
+
+def _random_lab(rng: np.random.Generator, count: int) -> npt.NDArray[np.float64]:
+    return np.column_stack(
+        [rng.uniform(0, 100, count), rng.uniform(-100, 100, count), rng.uniform(-100, 100, count)]
+    )
+
+
+def _brute_force_nearest(
+    points: npt.NDArray[np.float64], centroids: npt.NDArray[np.float64]
+) -> npt.NDArray[np.intp]:
+    """Every squared distance, then the first smallest: ties to the lower index."""
+    squared = ((points[:, np.newaxis, :] - centroids[np.newaxis, :, :]) ** 2).sum(axis=2)
+    nearest: npt.NDArray[np.intp] = np.argmin(squared, axis=1)
+    return nearest
+
+
+def test_nearest_centroid_is_the_brute_force_argmin_over_several_chunks() -> None:
+    rng = np.random.default_rng(36)
+    base = _random_lab(rng, 24)
+    # Centroids 24-27 repeat 3, 0, 17 and 3: an exact tie goes to the first copy.
+    centroids = np.concatenate([base, base[[3, 0, 17, 3]]])
+    points = _random_lab(rng, 2 * _CHUNK + 123)
+    # Points exactly on centroids, the repeated ones included, either side of chunk edges.
+    positions = [0, _CHUNK - 1, _CHUNK, _CHUNK + 1, 2 * _CHUNK, len(points) - 1]
+    points[positions] = centroids[[3, 0, 17, 5, 24, 27]]
+
+    found = _nearest_centroid(points, centroids)
+
+    assert np.array_equal(found, _brute_force_nearest(points, centroids))
+    assert found[positions].tolist() == [3, 0, 17, 5, 3, 3]
+    assert not np.isin(found, [24, 25, 26, 27]).any()
+
+
+@pytest.mark.parametrize(
+    ("centroids", "point", "nearest"),
+    [
+        ([(0, 0, 0), (2, 0, 0)], (1, 0, 0), 0),
+        ([(2, 0, 0), (0, 0, 0)], (1, 0, 0), 0),
+        ([(50, 10, -10), (50, 10, -10)], (40, 0, 0), 0),
+        ([(90, 50, 50), (40, 0, 6), (40, 6, 0)], (40, 0, 0), 1),
+        ([(60, 0, 0), (40, 0, 0), (50, 0, 10), (50, 10, 0)], (50, 0, 0), 0),
+    ],
+    ids=["midway", "midway-reversed", "same-centroid-twice", "tie-after-a-far-one", "four-way"],
+)
+def test_an_exact_tie_goes_to_the_lowest_index(
+    centroids: list[tuple[int, int, int]], point: tuple[int, int, int], nearest: int
+) -> None:
+    # Whole numbers: every distance is exact, so the tie is a true tie whatever the formula.
+    points = np.array([point] * 3, dtype=np.float64)
+    found = _nearest_centroid(points, np.array(centroids, dtype=np.float64))
+    assert found.tolist() == [nearest] * 3
