@@ -6,18 +6,24 @@ not pixel art.
 """
 
 import io
+import math
+import time
+from collections.abc import Callable
 
 import numpy as np
 import numpy.typing as npt
 import pytest
 from PIL import Image, ImageFilter
 
+from cross_stitch.colour import delta_e_2000, srgb_to_lab
 from cross_stitch.pattern import (
     PixelGrid,
     find_pixel_grid,
     pixel_art_colours,
     unscale_pixel_art,
 )
+from cross_stitch.pattern.convert import OPAQUE_THRESHOLD
+from cross_stitch.pattern.pixelart import MIN_COLOUR_PIXELS, SAME_COLOUR
 
 PALETTE = np.array(
     [[0, 0, 0, 255], [255, 255, 255, 255], [214, 64, 52, 255], [60, 120, 200, 255]],
@@ -188,3 +194,176 @@ def test_a_colour_on_fewer_than_three_art_pixels_is_a_leftover_not_counted() -> 
     assert pixel_art_colours(_image(art)) == len(PALETTE)
     art[0, 1] = art[0, 2] = (240, 200, 40, 255)  # on three: the art uses it
     assert pixel_art_colours(_image(art)) == len(PALETTE) + 1
+
+
+# ------------------------------------------------------- colour count against a reference
+
+
+def _colour_by_colour(image: Image.Image) -> int:
+    """The count `pixel_art_colours` must give, merged one colour at a time: the distinct
+    stitched colours from the most to the least frequent (equal counts in RGB order), each
+    joining the first colour counted before it within `SAME_COLOUR`, else counted itself;
+    a counted colour with those joining it under `MIN_COLOUR_PIXELS` pixels is dropped; at
+    least 1 when anything is stitched, 0 when nothing is. Kept here as the reference the
+    faster count is checked against, one CIEDE2000 call per colour."""
+    rgba = np.asarray(image.convert("RGBA"), dtype=np.uint8).reshape(-1, 4)
+    opaque = rgba[rgba[:, 3] >= OPAQUE_THRESHOLD][:, :3]
+    if len(opaque) == 0:
+        return 0
+    colours, counts = np.unique(opaque, axis=0, return_counts=True)
+    order = np.argsort(-counts, kind="stable")
+    lab = srgb_to_lab(colours[order])
+    counted = lab[:0]
+    pixels: list[int] = []
+    for colour, count in zip(lab, counts[order], strict=True):
+        near = np.flatnonzero(delta_e_2000(colour, counted) < SAME_COLOUR)
+        if len(near):
+            pixels[int(near[0])] += int(count)
+        else:
+            counted = np.vstack([counted, colour])
+            pixels.append(int(count))
+    return max(1, sum(1 for total in pixels if total >= MIN_COLOUR_PIXELS))
+
+
+def _uniform_noise() -> Image.Image:
+    """1600 pixels over the whole RGB cube: nearly every colour distinct and alone."""
+    pixels = np.random.default_rng(11).integers(0, 256, size=(40, 40, 3), dtype=np.uint8)
+    return Image.fromarray(pixels, mode="RGB")
+
+
+def _narrow_noise() -> Image.Image:
+    """1600 pixels in a small cube of colours: many within `SAME_COLOUR` of each other, so
+    which colour a shade joins decides the count."""
+    pixels = np.random.default_rng(12).integers(100, 141, size=(40, 40, 3), dtype=np.uint8)
+    return Image.fromarray(pixels, mode="RGB")
+
+
+def _noisy_palette_pixels(seed: int) -> npt.NDArray[np.uint8]:
+    """A 40 x 40 art of the four palette colours with up to 4 levels of noise per channel
+    (clipped at black and white): clusters of shades, many of equal count."""
+    rng = np.random.default_rng(seed)
+    pixels = PALETTE[rng.integers(0, len(PALETTE), size=(40, 40))].astype(np.int16)
+    pixels[..., :3] += rng.integers(-4, 5, size=(40, 40, 3)).astype(np.int16)
+    return np.clip(pixels, 0, 255).astype(np.uint8)
+
+
+def _noisy_palette() -> Image.Image:
+    return _image(_noisy_palette_pixels(13))
+
+
+def _noisy_palette_with_transparency() -> Image.Image:
+    """The noisy art with alpha anywhere from 0 to 255, so about half its pixels are bare
+    fabric, including alphas just under and on `OPAQUE_THRESHOLD`."""
+    pixels = _noisy_palette_pixels(14)
+    pixels[..., 3] = np.random.default_rng(15).integers(0, 256, size=(40, 40), dtype=np.uint8)
+    pixels[0, :4, 3] = (OPAQUE_THRESHOLD - 1, OPAQUE_THRESHOLD, OPAQUE_THRESHOLD - 1, 255)
+    return _image(pixels)
+
+
+def _gradient() -> Image.Image:
+    """A smooth 64 x 48 gradient: red across, green down, blue fixed."""
+    across = np.linspace(0, 255, 64)
+    down = np.linspace(0, 255, 48)
+    pixels = np.stack(np.broadcast_arrays(across[np.newaxis, :], down[:, np.newaxis], 128.0), -1)
+    return Image.fromarray(np.rint(pixels).astype(np.uint8), mode="RGB")
+
+
+def _blurred_art() -> Image.Image:
+    return _enlarged(10.4).filter(ImageFilter.GaussianBlur(1))
+
+
+def _bilinear_art() -> Image.Image:
+    return _image(_art()).resize((COLUMNS * 7 + 3, ROWS * 7 + 3), Image.Resampling.BILINEAR)
+
+
+def _jpeg_blurred_art() -> Image.Image:
+    return _jpeg(_blurred_art())
+
+
+def _greyscale_noise() -> Image.Image:
+    pixels = np.random.default_rng(16).integers(60, 200, size=(40, 40), dtype=np.uint8)
+    return Image.fromarray(pixels, mode="L")
+
+
+COUNTED_IMAGES: dict[str, Callable[[], Image.Image]] = {
+    "uniform-noise": _uniform_noise,
+    "narrow-noise": _narrow_noise,
+    "noisy-palette": _noisy_palette,
+    "noisy-palette-with-transparency": _noisy_palette_with_transparency,
+    "gradient": _gradient,
+    "blurred-art": _blurred_art,
+    "bilinear-art": _bilinear_art,
+    "jpeg-blurred-art": _jpeg_blurred_art,
+    "greyscale-noise": _greyscale_noise,
+}
+
+
+@pytest.mark.parametrize("build", COUNTED_IMAGES.values(), ids=COUNTED_IMAGES.keys())
+def test_colours_count_the_same_as_merging_colour_by_colour(
+    build: Callable[[], Image.Image],
+) -> None:
+    image = build()
+    assert pixel_art_colours(image) == _colour_by_colour(image)
+
+
+def test_an_image_with_nothing_opaque_has_no_colour() -> None:
+    pixels = _noisy_palette_pixels(17)
+    pixels[..., 3] = OPAQUE_THRESHOLD - 1
+    image = _image(pixels)
+    assert pixel_art_colours(image) == 0
+    assert _colour_by_colour(image) == 0
+
+
+def test_a_stitched_art_whose_every_colour_is_a_leftover_still_has_one_colour() -> None:
+    # Black and white on one pixel each: neither reaches MIN_COLOUR_PIXELS.
+    pixels = np.array([[[0, 0, 0, 255], [255, 255, 255, 255]]], dtype=np.uint8)
+    assert pixel_art_colours(_image(pixels)) == 1
+
+
+def test_a_shade_near_two_counted_colours_joins_the_one_counted_first() -> None:
+    # Greys at L* about 44.8 (106) and 52.4 (125), two pixels each, 7.5 apart: two colours,
+    # 106 counted first (equal counts go in RGB order). 116 (L* 48.8) is within
+    # SAME_COLOUR of both and nearer 125, but joins 106; 134 (L* 55.9) joins 125. Each then
+    # covers 3 pixels: two colours. Joining the nearer colour would leave 106 on 2 pixels,
+    # a leftover, and count one.
+    greys = np.array([[106, 106, 125, 125, 116, 134]], dtype=np.uint8)
+    image = Image.fromarray(greys, mode="L")
+    assert pixel_art_colours(image) == 2
+    assert _colour_by_colour(image) == 2
+
+
+def _clusters() -> Image.Image:
+    """Eight colours, each with every shade within 3 levels per channel around it (343
+    shades) and 50 more pixels of itself: 2744 distinct colours, few of them leaders."""
+    centres = [
+        (40, 40, 40),
+        (214, 64, 52),
+        (60, 120, 200),
+        (230, 230, 220),
+        (120, 180, 90),
+        (200, 160, 40),
+        (130, 60, 140),
+        (90, 200, 210),
+    ]
+    steps = np.arange(-3, 4)
+    offsets = np.stack(np.meshgrid(steps, steps, steps, indexing="ij"), -1).reshape(-1, 3)
+    rows = [
+        np.concatenate([np.array(centre) + offsets, np.tile(centre, (50, 1))]) for centre in centres
+    ]
+    return Image.fromarray(np.stack(rows).astype(np.uint8), mode="RGB")
+
+
+def test_counting_a_few_thousand_colours_is_at_least_five_times_faster_than_one_by_one() -> None:
+    # Both are timed here, on this machine, so only their ratio matters; the fastest of
+    # three runs keeps a pause on a busy machine from deciding it.
+    image = _clusters()
+    start = time.perf_counter()
+    expected = _colour_by_colour(image)
+    reference = time.perf_counter() - start
+    fastest = math.inf
+    for _ in range(3):
+        start = time.perf_counter()
+        found = pixel_art_colours(image)
+        fastest = min(fastest, time.perf_counter() - start)
+    assert found == expected
+    assert reference >= 5 * fastest, (reference, fastest)
