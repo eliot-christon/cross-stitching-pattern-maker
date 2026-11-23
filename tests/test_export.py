@@ -6,6 +6,7 @@ as text, so counting a symbol in the page's extracted text counts its cells.
 """
 
 import functools
+import importlib
 import io
 import re
 from datetime import UTC, datetime
@@ -44,6 +45,7 @@ from pdf_helpers import (
 )
 from PIL import Image
 from pypdf import PdfReader
+from reportlab.lib import rl_accel
 from reportlab.pdfbase.ttfonts import TTFontFile
 
 from cross_stitch.export import (
@@ -658,6 +660,15 @@ def test_the_pdf_carries_no_date_of_rendering() -> None:
     data = render_pdf(_five_colours())
     for stamp in before | _today():
         assert stamp not in data, stamp
+
+
+def test_reportlab_writes_through_its_c_accelerator() -> None:
+    """reportlab falls back, silently, to pure Python when its accelerator (`rl_accel`, the
+    `accel` extra) is missing, and a chart then takes 35-40 % longer with the same bytes;
+    this fails instead. Number formatting and the chart font's text widths are checked."""
+    accelerator = importlib.import_module("_rl_accel")
+    for name in ("fp_str", "instanceStringWidthTTF"):
+        assert getattr(rl_accel, name) is getattr(accelerator, name), name
 
 
 # Every chart is split by these numbers: a change re-splits every chart, so it must be
