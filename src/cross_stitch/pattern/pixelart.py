@@ -34,7 +34,7 @@ import numpy.typing as npt
 from PIL import Image
 
 from cross_stitch.colour import delta_e_2000, srgb_to_lab
-from cross_stitch.pattern.convert import OPAQUE_THRESHOLD
+from cross_stitch.pattern.convert import OPAQUE_THRESHOLD, distinct_colours
 
 __all__ = [
     "MAX_NATIVE_COLOURS",
@@ -137,18 +137,19 @@ def pixel_art_colours(image: Image.Image) -> int:
     opaque = rgba[rgba[:, 3] >= OPAQUE_THRESHOLD][:, :3]
     if len(opaque) == 0:
         return 0
-    colours, counts = np.unique(opaque, axis=0, return_counts=True)
+    colours, _, counts = distinct_colours(opaque)
     order = np.argsort(-counts, kind="stable")
     lab = srgb_to_lab(colours[order])
-    leaders = lab[:0]
+    counts = counts[order]
+    # Once per counted colour: the most frequent free colour is counted and takes every
+    # later free colour near it, so each colour joins the first counted colour near it.
+    free = np.arange(len(lab))
     pixels: list[int] = []
-    for colour, count in zip(lab, counts[order], strict=True):
-        near = np.flatnonzero(delta_e_2000(colour, leaders) < SAME_COLOUR)
-        if len(near):
-            pixels[int(near[0])] += int(count)
-        else:
-            leaders = np.vstack([leaders, colour])
-            pixels.append(int(count))
+    while len(free):
+        leader, rest = free[0], free[1:]
+        near = delta_e_2000(lab[leader], lab[rest]) < SAME_COLOUR
+        pixels.append(int(counts[leader] + counts[rest[near]].sum()))
+        free = rest[~near]
     return max(1, sum(1 for total in pixels if total >= MIN_COLOUR_PIXELS))
 
 

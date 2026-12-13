@@ -16,7 +16,7 @@ dependencies = [
     "numpy>=2.5.4",
     "pillow>=13.0.0",
     "python-multipart>=0.0.33",
-    "reportlab>=5.1.0",
+    "reportlab[accel]>=5.1.0",
     "uvicorn>=0.54.0",
 ]
 

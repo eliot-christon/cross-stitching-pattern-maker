@@ -240,7 +240,7 @@ dependencies = [
     { name = "numpy" },
     { name = "pillow" },
     { name = "python-multipart" },
-    { name = "reportlab" },
+    { name = "reportlab", extra = ["accel"] },
     { name = "uvicorn" },
 ]
 
@@ -262,7 +262,7 @@ requires-dist = [
     { name = "numpy", specifier = ">=2.5.4" },
     { name = "pillow", specifier = ">=13.0.0" },
     { name = "python-multipart", specifier = ">=0.0.33" },
-    { name = "reportlab", specifier = ">=5.1.0" },
+    { name = "reportlab", extras = ["accel"], specifier = ">=5.1.0" },
     { name = "uvicorn", specifier = ">=0.54.0" },
 ]
 
@@ -928,6 +928,34 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/89/22/c18474be40b9bbb52fdb7051177d4d25f1ea59fada17eb181026411e93b1/reportlab-5.1.0.tar.gz", hash = "sha256:6878200464527e87672d19e9f7cfc6bb890e3a6931e74ac6a1a8d1754aa55671", size = 4109612, upload-time = "2026-10-22T07:26:43.307Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/4a/3c/bf68d44f160b44685fc714f746a954c71d0091b3dc4fd3c8670154b44841/reportlab-5.1.0-py3-none-any.whl", hash = "sha256:59fdbaec5efe437095ad1d7292ec9a271c8ca2d3ec75e889c6e61400929b90df", size = 2018647, upload-time = "2026-10-22T07:26:40.754Z" },
+]
+
+[package.optional-dependencies]
+accel = [
+    { name = "rl-accel" },
+]
+
+[[package]]
+name = "rl-accel"
+version = "0.9.3"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/50/9a/c33dbbf17b569a5cc9a8726fb2c9433bed53cc80a7b633bda5d73e404bbc/rl_accel-0.9.3.tar.gz", hash = "sha256:1f0f8fe2e3a0e4303fb2a56848bd70963357bc7a626f6f26382b354b95eff409", size = 14846, upload-time = "2026-11-19T20:19:55.671Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/21/14/bdebea9b802971f09f76fc2236a0a7d44cf666963ba784a36c0a61563145/rl_accel-0.9.3-cp37-abi3-macosx_10_13_x86_64.whl", hash = "sha256:d93fece5ea670e094dfd10174d944d03c994ed5f8e827e12bc07f019cf72cceb", size = 15503, upload-time = "2026-11-19T20:19:38.372Z" },
+    { url = "https://files.pythonhosted.org/packages/81/a2/e382e8dbb74fa4e031f2234081f4a5b9061995eb0b23a96bcb76e99f70f5/rl_accel-0.9.3-cp37-abi3-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl", hash = "sha256:37c6c75f3f85a63ee9658d4c56b8b89275497203e241aca36f4a39687f3fc9cb", size = 56924, upload-time = "2026-11-19T20:19:39.604Z" },
+    { url = "https://files.pythonhosted.org/packages/01/43/d04f5041df01268a55f22174889f0f1f45f36550033ac807b652d6bcd8cc/rl_accel-0.9.3-cp37-abi3-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:4dafd36eee133de8b8f201e4771976a29d7fadaca73c73fec24e475d399cc7bc", size = 59655, upload-time = "2026-11-19T20:19:40.946Z" },
+    { url = "https://files.pythonhosted.org/packages/6b/fe/77ec0daa0d9c7b942b24142b6a3506c4a7352340745ef6d2f6b9190454fa/rl_accel-0.9.3-cp37-abi3-manylinux2014_armv7l.manylinux_2_17_armv7l.manylinux_2_31_armv7l.whl", hash = "sha256:11b107e3ba80d3444bbc3e9478cf32eb77e76d347bc571ec836ad3440c678d41", size = 56183, upload-time = "2026-11-19T20:19:42.206Z" },
+    { url = "https://files.pythonhosted.org/packages/1f/ff/53c5967e2696de4cc2ce7df67b5b9fb237e3833582e83f84851d23f02a88/rl_accel-0.9.3-cp37-abi3-manylinux2014_ppc64le.manylinux_2_17_ppc64le.manylinux_2_28_ppc64le.whl", hash = "sha256:cfc1ab4b96ddeb48e8436ec0e8866854461f41b360e5fc64d5a6f1153a3a2d8a", size = 61669, upload-time = "2026-11-19T20:19:43.354Z" },
+    { url = "https://files.pythonhosted.org/packages/3a/c2/11879b5aaf2bfbc772ae529702e6835bfd21632980935a75c76e0d3840a7/rl_accel-0.9.3-cp37-abi3-manylinux2014_s390x.manylinux_2_17_s390x.manylinux_2_28_s390x.whl", hash = "sha256:84ef5c03814a4852be4143d98e8bd7f3cdc28caa49127e0d88c14e9f438913e8", size = 61265, upload-time = "2026-11-19T20:19:44.623Z" },
+    { url = "https://files.pythonhosted.org/packages/cc/a1/654e026e268977a48a05e97fa7f0fc3f648e842788acf0de2bfe53c9f4d1/rl_accel-0.9.3-cp37-abi3-musllinux_1_2_aarch64.whl", hash = "sha256:9b35f167ea53669193c0a05948b381b9151d53a23e78a651a7a18532b32f07be", size = 57553, upload-time = "2026-11-19T20:19:45.903Z" },
+    { url = "https://files.pythonhosted.org/packages/0e/0e/5ceb3e637896be6509b6a0f2d947320fba1682fbce4895d6e48f48f1cc1f/rl_accel-0.9.3-cp37-abi3-musllinux_1_2_armv7l.whl", hash = "sha256:9666719899f87a8d7a3c2c2607b63ef405b72d1450ce813186e040fcd3c33de5", size = 55754, upload-time = "2026-11-19T20:19:46.963Z" },
+    { url = "https://files.pythonhosted.org/packages/4b/e2/a6420e7ca963aef08de79b3d2c0052f6c2911279c59fa7b618ea13d6962b/rl_accel-0.9.3-cp37-abi3-musllinux_1_2_ppc64le.whl", hash = "sha256:5c5bc78b2c691112dfffbd3b4803677959b5d9c5a2ce041d644aa216d26e0dfd", size = 59636, upload-time = "2026-11-19T20:19:48.142Z" },
+    { url = "https://files.pythonhosted.org/packages/ef/39/7ee778e5afad3446319fe20ba6c3c42e90f16dfc6d1ae12e80aef0c16643/rl_accel-0.9.3-cp37-abi3-musllinux_1_2_s390x.whl", hash = "sha256:e6ba029e732d58acecb6957c13ccb678d0bfc0b96a26ec14a8482b11fc137513", size = 58033, upload-time = "2026-11-19T20:19:49.218Z" },
+    { url = "https://files.pythonhosted.org/packages/46/4e/6dc9d9ad1d290af3dc1e7668da8b96e4da821475e7e557a147e63c051ad7/rl_accel-0.9.3-cp37-abi3-musllinux_1_2_x86_64.whl", hash = "sha256:44d16dd5fa2c0d8f20b4e30d1e1032a0c1b88a781bfbf4219ac1c7f66e574ed4", size = 55660, upload-time = "2026-11-19T20:19:50.543Z" },
+    { url = "https://files.pythonhosted.org/packages/06/2b/cc60efb04192afc3d8b3e63b43fadf029f4e26352f01f2611e68cd03e070/rl_accel-0.9.3-cp37-abi3-win32.whl", hash = "sha256:e83b60140254807ee2bede17906b1c19d4dd7073310576172c8a296c2888eb0d", size = 16142, upload-time = "2026-11-19T20:19:51.552Z" },
+    { url = "https://files.pythonhosted.org/packages/d3/23/6db377df5e6d7f8c7587a1726027fafa3ac6531c2899d783b3506810726c/rl_accel-0.9.3-cp37-abi3-win_amd64.whl", hash = "sha256:3becb672bf2450414fd6d6741851fec33202661093226c9b8ab577af3989f29b", size = 18111, upload-time = "2026-11-19T20:19:52.532Z" },
+    { url = "https://files.pythonhosted.org/packages/be/4a/922d77a9bbbbb82a6a376effea2e656347c7e5704cb6a5d2239c31d9d71d/rl_accel-0.9.3-cp37-abi3-win_arm64.whl", hash = "sha256:238c5e5e1e23418ca65030f4f4cf85238b011a46f7d236d55527c7335878aa72", size = 123869, upload-time = "2026-11-19T20:19:53.674Z" },
+    { url = "https://files.pythonhosted.org/packages/da/04/d7f2a570ef757531ea57d2736e791d90294fbed3dbe7b4bfc30b3f340483/rl_accel-0.9.3-cp38-abi3-macosx_11_0_arm64.whl", hash = "sha256:2fa3c229f606b75910e1953421a37a7d78730d018efa03d46a41bc72679172ed", size = 16276, upload-time = "2026-11-19T20:19:54.755Z" },
 ]
 
 [[package]]
