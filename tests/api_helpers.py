@@ -3,6 +3,7 @@ for a core pattern, written out here rather than taken from the API's own code.
 `conftest.py` registers this module for pytest's assertion rewriting."""
 
 import io
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 import numpy as np
@@ -74,8 +75,11 @@ def grid_json(pattern: Pattern) -> list[list[int | None]]:
     return [[None if cell == EMPTY else cell for cell in row] for row in pattern.grid.tolist()]
 
 
-def key_json(pattern: Pattern) -> list[dict[str, Any]]:
+def key_json(pattern: Pattern, owned: Mapping[str, int] | None = None) -> list[dict[str, Any]]:
+    """The key entries as the API sends them, `owned` giving the stash's skeins by code as
+    the table spells it (none: no stash); an entry needs what it lacks of its skeins."""
     symbols = pattern_symbols(pattern)
+    stash = owned or {}
     return [
         {
             "code": entry.thread.code,
@@ -85,6 +89,17 @@ def key_json(pattern: Pattern) -> list[dict[str, Any]]:
             "skeins": entry.skeins,
             "symbol": symbol,
             "symbol_ink": symbol_ink(entry.thread.rgb),
+            "owned": stash.get(entry.thread.code, 0),
+            "to_buy": max(0, entry.skeins - stash.get(entry.thread.code, 0)),
         }
         for entry, symbol in zip(pattern.key, symbols, strict=True)
     ]
+
+
+def shopping_json(key: Sequence[Mapping[str, Any]]) -> dict[str, int]:
+    """The response's `shopping` for its key: the entries with skeins to buy, and those
+    skeins."""
+    return {
+        "threads": sum(1 for entry in key if entry["to_buy"] > 0),
+        "skeins": sum(entry["to_buy"] for entry in key),
+    }
