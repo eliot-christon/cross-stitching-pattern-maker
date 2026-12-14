@@ -47,6 +47,14 @@ export interface Limits {
     /** The largest coordinate of a point, either sign. */
     max_coordinate: number;
   };
+  /** What the `stash` field of the pattern routes accepts. */
+  stash: {
+    max_entries: number;
+    /** UTF-8 bytes of the whole field. */
+    max_bytes: number;
+    /** The skeins of one stash thread. */
+    skeins: SettingLimits;
+  };
 }
 
 /** The image adjustments, as their form fields (and `/limits` keys) spell them, in order. */

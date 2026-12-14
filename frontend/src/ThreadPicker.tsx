@@ -19,11 +19,12 @@ export interface PickedFrom {
 /** Most search results shown at once; a narrower query finds the rest. */
 const SEARCH_LIMIT = 60;
 
-// The DMC table is fetched once per page load, whatever the number of pickers opened. A
-// failed fetch is forgotten, so the next picker asks again.
+// The DMC table is fetched once per page load, whatever the number of pickers and stash
+// editors opened. A failed fetch is forgotten, so the next one asks again.
 let table: Promise<ThreadsResult<DmcThread>> | null = null;
 
-function threadTable(): Promise<ThreadsResult<DmcThread>> {
+/** The DMC table, fetched once per page load. */
+export function threadTable(): Promise<ThreadsResult<DmcThread>> {
   if (table === null) {
     const pending = getThreads();
     table = pending;
