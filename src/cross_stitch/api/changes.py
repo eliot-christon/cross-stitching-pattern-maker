@@ -5,7 +5,6 @@ Every error is a 422 whose `loc` starts with `("body", "changes")`; an error in 
 carries that entry's 0-based position next, so a client can point at it.
 """
 
-from collections.abc import Sequence
 from typing import Annotated, Any, Literal
 
 from fastapi.exceptions import RequestValidationError
@@ -13,6 +12,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StrictInt, Ty
 from pydantic import ValidationError as PydanticValidationError
 
 from cross_stitch.api.grid import MAX_HEIGHT, MAX_WIDTH
+from cross_stitch.api.json_field import field_issue, field_issues, read_json_list
 from cross_stitch.pattern import Change, Fill, Rect, Replace, Stroke
 from cross_stitch.threads import Thread, dmc_thread
 
@@ -84,7 +84,6 @@ class _FillIn(_Entry):
 
 
 type _EntryIn = _ReplaceIn | _StrokeIn | _RectIn | _FillIn
-_LIST: TypeAdapter[list[Any]] = TypeAdapter(list[Any])
 _ENTRY: TypeAdapter[_EntryIn] = TypeAdapter(
     Annotated[_ReplaceIn | _StrokeIn | _RectIn | _FillIn, Field(discriminator="op")]
 )
@@ -98,24 +97,17 @@ def read_changes(field: str | None) -> list[Change]:
     in the order of the entries, each naming its entry's position."""
     if not field:
         return []
-    if len(field.encode()) > MAX_BYTES:
-        raise RequestValidationError([_issue((), f"is longer than {MAX_BYTES} bytes")])
-    try:
-        entries = _LIST.validate_json(field)
-    except PydanticValidationError as error:
-        raise RequestValidationError(_issues((), error)) from None
-    if len(entries) > MAX_ENTRIES:
-        problem = f"holds {len(entries)} entries; at most {MAX_ENTRIES}"
-        raise RequestValidationError([_issue((), problem)])
+    entries = read_json_list("changes", field, max_bytes=MAX_BYTES, max_entries=MAX_ENTRIES)
     changes: list[Change] = []
     issues: list[dict[str, Any]] = []
     for position, entry in enumerate(entries):
         try:
             changes.append(_change(_ENTRY.validate_python(entry)))
         except PydanticValidationError as error:
-            issues.extend(_issues((position,), error))
+            issues.extend(field_issues("changes", (position,), error))
         except _UnknownCodeError as unknown:
-            issues.append(_issue((position, unknown.name), f"{unknown.code!r} is not a DMC code"))
+            problem = f"{unknown.code!r} is not a DMC code"
+            issues.append(field_issue("changes", (position, unknown.name), problem))
     if issues:
         raise RequestValidationError(issues)
     return changes
@@ -152,19 +144,3 @@ def _known(name: str, code: str) -> Thread:
         return dmc_thread(code)
     except KeyError:
         raise _UnknownCodeError(name, code) from None
-
-
-def _issues(where: Sequence[Any], error: PydanticValidationError) -> list[dict[str, Any]]:
-    """Pydantic's errors as the route reports them, under `changes` and `where`."""
-    return [
-        {
-            "loc": ("body", "changes", *where, *issue["loc"]),
-            "msg": issue["msg"],
-            "type": issue["type"],
-        }
-        for issue in error.errors(include_url=False, include_context=False)
-    ]
-
-
-def _issue(where: Sequence[Any], problem: str) -> dict[str, Any]:
-    return {"loc": ("body", "changes", *where), "msg": problem, "type": "value_error"}

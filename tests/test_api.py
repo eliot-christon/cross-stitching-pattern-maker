@@ -85,6 +85,11 @@ def test_body_is_exactly_what_the_core_returns() -> None:
     assert body["key"] == key_json(pattern)
     assert body["grid"] == grid_json(pattern)
     assert body["total_stitches"] == pattern.total_stitches
+    # No stash: every thread is to buy in full.
+    assert body["shopping"] == {
+        "threads": len(pattern.key),
+        "skeins": sum(entry.skeins for entry in pattern.key),
+    }
     assert body["fabric_count"] == 18
     assert body["finished_size"] == {
         "width_in": pattern.width_in,
@@ -510,7 +515,8 @@ def _post_setting(name: str, value: float) -> Any:
 
 
 def test_the_limits_are_the_contract_the_frontend_relies_on() -> None:
-    assert _limits() == {
+    limits = _limits()
+    assert limits == {
         "max_upload_bytes": 20 * 1024 * 1024,
         "settings": {
             "width": {"min": 1, "max": 1000, "step": 1, "default": 100},
@@ -529,8 +535,15 @@ def test_the_limits_are_the_contract_the_frontend_relies_on() -> None:
             "brush": {"min": 1, "max": 9, "step": 2, "default": 1},
             "max_coordinate": 2000,
         },
+        "stash": {
+            "max_entries": 489,
+            # The byte cap's size is the API's choice; test_api_stash.py checks it holds.
+            "max_bytes": limits["stash"]["max_bytes"],
+            "skeins": {"min": 1, "max": 99, "step": 1, "default": 1},
+        },
     }
-    assert list(_limits()["settings"]) == SETTING_NAMES + ADJUSTMENT_NAMES + LAYOUT_NAMES
+    assert isinstance(limits["stash"]["max_bytes"], int)
+    assert list(limits["settings"]) == SETTING_NAMES + ADJUSTMENT_NAMES + LAYOUT_NAMES
 
 
 @pytest.mark.parametrize("name", SETTING_NAMES)
