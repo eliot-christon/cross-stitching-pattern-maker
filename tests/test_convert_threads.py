@@ -13,6 +13,7 @@ from collections.abc import Callable, Sequence
 import numpy as np
 import numpy.typing as npt
 import pytest
+from pattern_helpers import assert_counts_add_up
 from PIL import Image
 
 from cross_stitch.colour import delta_e_2000_matrix, srgb_to_lab
@@ -156,21 +157,6 @@ def _key_threads(pattern: Pattern) -> set[Thread]:
     return {entry.thread for entry in pattern.key}
 
 
-def _assert_counts_add_up(pattern: Pattern) -> None:
-    grid = pattern.grid
-    assert grid.shape == (pattern.height, pattern.width)
-    assert grid.dtype == np.intp
-    stitched = grid != EMPTY
-    assert np.all((grid[stitched] >= 0) & (grid[stitched] < len(pattern.key)))
-    for index, entry in enumerate(pattern.key):
-        assert entry.stitches == int(np.count_nonzero(grid == index)) >= 1, entry.thread.code
-        assert entry.skeins == skeins_needed(entry.stitches, pattern.fabric_count)
-    assert sum(entry.stitches for entry in pattern.key) == pattern.total_stitches
-    assert pattern.total_stitches == int(np.count_nonzero(stitched))
-    threads = [entry.thread for entry in pattern.key]
-    assert len(set(threads)) == len(threads)
-
-
 def _assert_from_set(pattern: Pattern, threads: Sequence[Thread]) -> None:
     assert _key_threads(pattern) <= set(threads)
 
@@ -196,7 +182,7 @@ def test_the_red_eye_keeps_its_red_thread_under_a_cap_of_two() -> None:
     assert [entry.stitches for entry in pattern.key] == [396, 4]
     # The red entry (key index 1) covers exactly the patch.
     assert np.array_equal(np.argwhere(pattern.grid == 1), [[9, 9], [9, 10], [10, 9], [10, 10]])
-    _assert_counts_add_up(pattern)
+    assert_counts_add_up(pattern)
 
 
 def test_the_red_eye_survives_when_two_browns_merge_to_meet_the_cap() -> None:
@@ -210,7 +196,7 @@ def test_the_red_eye_survives_when_two_browns_merge_to_meet_the_cap() -> None:
     assert codes[0] in {"801", "433"}
     assert codes[1:] == ["321"]
     assert [entry.stitches for entry in pattern.key] == [396, 4]
-    _assert_counts_add_up(pattern)
+    assert_counts_add_up(pattern)
 
 
 # ------------------------------------------------------------------- nearest and ties
@@ -224,7 +210,7 @@ def test_every_colour_takes_its_nearest_thread_of_the_set() -> None:
     pattern = convert_image(image, width=10, max_colours=100, threads=threads)
     assert pattern.grid.shape == (6, 10)
     assert _cell_threads(pattern) == _nearest(colours, threads)
-    _assert_counts_add_up(pattern)
+    assert_counts_add_up(pattern)
 
 
 def test_a_one_pixel_image_takes_its_nearest_thread_of_the_set() -> None:
@@ -267,7 +253,7 @@ def test_the_cap_keeps_exactly_max_colours_threads_of_the_set() -> None:
     assert len(pattern.key) == 5
     assert _key_threads(pattern) <= mapped
     assert pattern.total_stitches == image.width * image.height
-    _assert_counts_add_up(pattern)
+    assert_counts_add_up(pattern)
 
 
 def test_the_cap_keeps_limit_threads_choice_and_puts_each_cell_on_its_nearest() -> None:
@@ -283,7 +269,7 @@ def test_the_cap_keeps_limit_threads_choice_and_puts_each_cell_on_its_nearest() 
     assert _key_threads(capped) <= kept
     assert _cell_threads(capped) == _nearest(_pixels(image), remaining)
     assert _cell_threads(capped) != _cell_threads(limit_threads(uncapped, 5))
-    _assert_counts_add_up(capped)
+    assert_counts_add_up(capped)
 
 
 def test_a_cap_of_one_gives_one_thread_of_the_set_on_every_cell() -> None:
@@ -302,7 +288,7 @@ def test_the_key_never_holds_more_threads_than_the_set() -> None:
     assert len(pattern.key) <= 10
     _assert_from_set(pattern, threads)
     assert _cell_threads(pattern) == _nearest(_pixels(image), threads)
-    _assert_counts_add_up(pattern)
+    assert_counts_add_up(pattern)
 
 
 def test_the_set_need_not_be_used_whole() -> None:
@@ -325,7 +311,7 @@ def test_transparent_cells_stay_bare_fabric_with_a_set_as_without(alpha: int) ->
     assert np.array_equal(with_set.grid == EMPTY, without.grid == EMPTY)
     assert bool(np.all(with_set.grid[:, :4] == EMPTY)) == (alpha < OPAQUE_THRESHOLD)
     assert not np.any(with_set.grid[:, 4:] == EMPTY)
-    _assert_counts_add_up(with_set)
+    assert_counts_add_up(with_set)
 
 
 def test_a_fully_transparent_image_gives_an_empty_pattern_with_a_set() -> None:
@@ -367,7 +353,7 @@ def test_a_thread_listed_twice_gives_one_entry_and_the_same_pattern() -> None:
     with_once = convert_image(image, width=image.width, max_colours=20, threads=once)
     with_twice = convert_image(image, width=image.width, max_colours=20, threads=twice)
     _assert_same_pattern(with_twice, with_once)
-    _assert_counts_add_up(with_twice)
+    assert_counts_add_up(with_twice)
 
 
 @pytest.mark.parametrize("empty", [(), []], ids=["tuple", "list"])
@@ -414,7 +400,7 @@ def test_a_large_noisy_image_against_the_whole_table_keeps_the_counts() -> None:
     assert len(pattern.key) == 100
     _assert_from_set(pattern, table)
     assert pattern.total_stitches == 400 * 400
-    _assert_counts_add_up(pattern)
+    assert_counts_add_up(pattern)
 
 
 BINS = 1 << 15
@@ -441,7 +427,7 @@ def test_up_to_one_colour_per_bin_each_colour_gets_its_exact_nearest_thread() ->
     assert len(np.unique(pixels, axis=0)) <= BINS
     table = dmc_threads()
     pattern = convert_image(image, width=180, max_colours=len(table), threads=table)
-    _assert_counts_add_up(pattern)
+    assert_counts_add_up(pattern)
     sample = _sample(pixels, seed=9)
     assert _sampled_threads(pattern, sample) == _nearest(pixels[sample], table)
 
@@ -454,7 +440,7 @@ def test_past_one_colour_per_bin_each_colour_takes_the_nearest_thread_of_its_bin
     assert len(np.unique(pixels, axis=0)) > BINS
     table = dmc_threads()
     pattern = convert_image(image, width=400, max_colours=len(table), threads=table)
-    _assert_counts_add_up(pattern)
+    assert_counts_add_up(pattern)
     bins = pixels.astype(np.intp) >> 3
     bin_ids = (bins[:, 0] << 10) | (bins[:, 1] << 5) | bins[:, 2]
     lab = srgb_to_lab(pixels)
