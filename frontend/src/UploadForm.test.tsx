@@ -77,6 +77,7 @@ const LIMITS: Limits = {
     overlap: { min: 0, max: 5, step: 1, default: 2 },
   },
   changes: { max_entries: 1000, max_bytes: 524288, brush: { min: 1, max: 9, step: 2, default: 1 }, max_coordinate: 2000 },
+  stash: { max_entries: 489, max_bytes: 65536, skeins: { min: 1, max: 99, step: 1, default: 1 } },
 };
 
 /** A `/chart/layout` answer: the cells split in one page, every pages split allowed up
@@ -570,6 +571,36 @@ describe("UploadForm live conversion", () => {
     await wait(10 * QUIET_MS);
     expect(posted(fetchMock, "/api/patterns")).toHaveLength(1);
     expect(downloadButton()).toBeEnabled();
+  });
+
+  it("never converts on picking or editing a stash", async () => {
+    localStorage.clear();
+    const calls = controlled();
+    const fetchMock = stubApi({ patterns: calls.handler });
+    await renderLive();
+    chooseFile();
+    await wait(QUIET_MS);
+    await calls.answer(0, json(200, PATTERN));
+
+    showTab("Pattern");
+    fireEvent.click(screen.getByRole("button", { name: "Manage stashes" }));
+    const dialog = screen.getByRole("dialog", { name: "Stashes" });
+    for (const name of ["Home", "Kit"]) {
+      fireEvent.change(within(dialog).getByRole("textbox", { name: "New stash" }), {
+        target: { value: name },
+      });
+      fireEvent.click(within(dialog).getByRole("button", { name: "Create" }));
+    }
+    fireEvent.click(within(dialog).getByRole("button", { name: "Rename Kit" }));
+    setValue(within(dialog).getByRole("textbox", { name: "New name for Kit" }), "Box");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save name" }));
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    choose("Active stash", "Box");
+    choose("Active stash", "No stash");
+
+    await wait(10 * QUIET_MS);
+    expect(posted(fetchMock, "/api/patterns")).toHaveLength(1);
+    localStorage.clear();
   });
 
   it("sends nothing when confetti goes to 3 and back to the preview's 0 within 500 ms", async () => {

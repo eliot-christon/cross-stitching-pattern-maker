@@ -23,6 +23,7 @@ const LIMITS = {
     overlap: { min: 0, max: 5, step: 1, default: 2 },
   },
   changes: { max_entries: 1000, max_bytes: 524288, brush: { min: 1, max: 9, step: 2, default: 1 }, max_coordinate: 2000 },
+  stash: { max_entries: 489, max_bytes: 65536, skeins: { min: 1, max: 99, step: 1, default: 1 } },
 };
 
 const PATTERN = {

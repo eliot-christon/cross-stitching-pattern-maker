@@ -52,6 +52,7 @@ import { StitchedHeart, StitchRule } from "./motif";
 import { PagePicker, SectionPreview } from "./PagePicker";
 import { PatternPreview } from "./PatternPreview";
 import { PDF_AUTO_PREVIEW_MAX_CELLS, PdfView, type PdfNote } from "./PdfView";
+import { StashSection, useStashStore } from "./StashManager";
 import { ThreadPicker } from "./ThreadPicker";
 
 /** The image and settings a preview was made from: the PDF is asked for with these. */
@@ -195,6 +196,7 @@ export function UploadForm() {
  * so a failed request is not retried until something changes.
  */
 function Converter({ limits }: { limits: Limits }) {
+  const [stashes, setStashes] = useStashStore();
   const { settings: ranges } = limits;
   const [inputs, setInputs] = useState<Inputs>(() => ({
     image: null,
@@ -852,6 +854,9 @@ function Converter({ limits }: { limits: Limits }) {
                     value={chart.fabricColour}
                     onChange={(fabricColour) => setChart({ ...chart, fabricColour })}
                   />
+
+                  <h3 className="form-heading">Stash</h3>
+                  <StashSection state={stashes} onChange={setStashes} skeins={limits.stash.skeins} />
 
                   <h3 className="form-heading">Cleanup</h3>
                   <p className="field-hint">Each at 0 is off.</p>
