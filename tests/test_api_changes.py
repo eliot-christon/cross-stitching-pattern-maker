@@ -13,18 +13,20 @@ from typing import Any
 import pytest
 from api_helpers import (
     CLEANUP_FORM,
+    assert_only_refused_as_no_image,
     cleanable,
     core_converted,
     field_image,
     grid_json,
     key_json,
     png,
+    schema_properties,
     stripes,
 )
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from cross_stitch.api.app import MAX_UPLOAD_BYTES, app
+from cross_stitch.api.app import app
 from cross_stitch.export import render_pdf
 from cross_stitch.pattern import (
     Change,
@@ -620,35 +622,19 @@ def test_one_byte_over_the_reported_bytes_is_a_422_not_a_413_or_a_400() -> None:
 def test_the_largest_upload_with_the_largest_changes_is_not_refused_for_its_size() -> None:
     size = _changes_limits()["max_bytes"]
     fields = {"width": "40", "max_colours": "4", "changes": _padded([OK_REPLACE], size)}
-    upload = b"\x00" * MAX_UPLOAD_BYTES
-    for route in ROUTES:
-        response = client.post(
-            route, data=fields, files={"image": ("image.png", upload, "image/png")}
-        )
-        # Not an image, but within every size limit.
-        assert response.status_code == 400, (route, response.status_code)
-        assert "image" in response.json()["detail"]
+    assert_only_refused_as_no_image(ROUTES, fields)
 
 
 # ---------------------------------------------------------------------------------- docs
 
 
-def _schema_properties(name: str) -> list[dict[str, Any]]:
-    schemas = app.openapi()["components"]["schemas"]
-    return [
-        schema["properties"][name]
-        for schema in schemas.values()
-        if name in schema.get("properties", {})
-    ]
-
-
 def test_changes_and_changed_cells_are_described_in_the_docs() -> None:
     for name in ("changes", "changed_cells"):
-        properties = _schema_properties(name)
+        properties = schema_properties(name)
         assert properties, name
         assert all(prop.get("description") for prop in properties), name
 
 
 def test_the_repeated_replace_field_is_gone_from_the_docs() -> None:
-    assert not _schema_properties("replace")
-    assert not _schema_properties("ignored_replacements")
+    assert not schema_properties("replace")
+    assert not schema_properties("ignored_replacements")
