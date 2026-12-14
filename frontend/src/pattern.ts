@@ -12,6 +12,16 @@ export interface KeyEntry {
   symbol: string;
   /** The symbol's ink on this thread's colour, as the colour PDF prints it. */
   symbol_ink: "black" | "white";
+  /** The skeins of this thread in the stash sent; 0 when it is not there or none was sent. */
+  owned: number;
+  /** The skeins still to buy: `skeins` less `owned`, at least 0. */
+  to_buy: number;
+}
+
+/** What the key needs beyond the stash sent: the entries with something to buy, and how much. */
+export interface Shopping {
+  threads: number;
+  skeins: number;
 }
 
 export interface FinishedSize {
@@ -52,4 +62,6 @@ export interface Pattern {
   converted: ConvertedPattern | null;
   /** The cells each entry of the `changes` sent changed, in order; 0: it did nothing. */
   changed_cells: number[];
+  /** The key's entries with skeins to buy, and those skeins, against the stash sent. */
+  shopping: Shopping;
 }

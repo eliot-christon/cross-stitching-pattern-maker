@@ -7,10 +7,11 @@ import {
   within,
   type RenderResult,
 } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Limits } from "./api";
 import type { Pattern } from "./pattern";
+import { STASHES_KEY } from "./stashes";
 import { UploadForm } from "./UploadForm";
 
 const PATTERN: Pattern = {
@@ -19,14 +20,15 @@ const PATTERN: Pattern = {
   fabric_count: 14,
   grid: [[0, 1]],
   key: [
-    { code: "321", name: "Red", rgb: [199, 43, 59], stitches: 1, skeins: 1, symbol: "A", symbol_ink: "white" },
-    { code: "310", name: "Black", rgb: [0, 0, 0], stitches: 1, skeins: 1, symbol: "B", symbol_ink: "white" },
+    { code: "321", name: "Red", rgb: [199, 43, 59], stitches: 1, skeins: 1, symbol: "A", symbol_ink: "white", owned: 0, to_buy: 1 },
+    { code: "310", name: "Black", rgb: [0, 0, 0], stitches: 1, skeins: 1, symbol: "B", symbol_ink: "white", owned: 0, to_buy: 1 },
   ],
   total_stitches: 2,
   finished_size: { width_in: 0.14, height_in: 0.07, width_cm: 0.36, height_cm: 0.18 },
   isolated_stitches: { before: 2, after: 0 },
   converted: null,
   changed_cells: [],
+  shopping: { threads: 2, skeins: 2 },
 };
 
 /** A second conversion, told apart from PATTERN on screen by its thread codes. */
@@ -43,14 +45,17 @@ const PATTERN_B: Pattern = {
       stitches: 2,
       skeins: 1,
       symbol: "A", symbol_ink: "black",
+      owned: 0,
+      to_buy: 1,
     },
-    { code: "666", name: "Bright Red", rgb: [227, 29, 66], stitches: 1, skeins: 1, symbol: "B", symbol_ink: "white" },
+    { code: "666", name: "Bright Red", rgb: [227, 29, 66], stitches: 1, skeins: 1, symbol: "B", symbol_ink: "white", owned: 0, to_buy: 1 },
   ],
   total_stitches: 3,
   finished_size: { width_in: 0.21, height_in: 0.07, width_cm: 0.54, height_cm: 0.18 },
   isolated_stitches: { before: 1, after: 0 },
   converted: null,
   changed_cells: [],
+  shopping: { threads: 2, skeins: 2 },
 };
 
 /** A thread only PATTERN's key holds, and one only PATTERN_B's holds. */
@@ -571,36 +576,6 @@ describe("UploadForm live conversion", () => {
     await wait(10 * QUIET_MS);
     expect(posted(fetchMock, "/api/patterns")).toHaveLength(1);
     expect(downloadButton()).toBeEnabled();
-  });
-
-  it("never converts on picking or editing a stash", async () => {
-    localStorage.clear();
-    const calls = controlled();
-    const fetchMock = stubApi({ patterns: calls.handler });
-    await renderLive();
-    chooseFile();
-    await wait(QUIET_MS);
-    await calls.answer(0, json(200, PATTERN));
-
-    showTab("Pattern");
-    fireEvent.click(screen.getByRole("button", { name: "Manage stashes" }));
-    const dialog = screen.getByRole("dialog", { name: "Stashes" });
-    for (const name of ["Home", "Kit"]) {
-      fireEvent.change(within(dialog).getByRole("textbox", { name: "New stash" }), {
-        target: { value: name },
-      });
-      fireEvent.click(within(dialog).getByRole("button", { name: "Create" }));
-    }
-    fireEvent.click(within(dialog).getByRole("button", { name: "Rename Kit" }));
-    setValue(within(dialog).getByRole("textbox", { name: "New name for Kit" }), "Box");
-    fireEvent.click(within(dialog).getByRole("button", { name: "Save name" }));
-    fireEvent.keyDown(dialog, { key: "Escape" });
-    choose("Active stash", "Box");
-    choose("Active stash", "No stash");
-
-    await wait(10 * QUIET_MS);
-    expect(posted(fetchMock, "/api/patterns")).toHaveLength(1);
-    localStorage.clear();
   });
 
   it("sends nothing when confetti goes to 3 and back to the preview's 0 within 500 ms", async () => {
@@ -1681,6 +1656,179 @@ describe("the changes list", () => {
     const pdfs = posted(fetchMock, "/api/patterns/pdf");
     expect(pdfs).toHaveLength(1);
     expect(sentChanges(pdfs[0])).toEqual([STROKE]);
+  });
+});
+
+describe("the active stash", () => {
+  const HOME = [
+    { code: "310", skeins: 2 },
+    { code: "Blanc", skeins: 1 },
+  ];
+  const KIT = [{ code: "666", skeins: 1 }];
+
+  /** Stashes kept in this browser before the page loads, as the store writes them. */
+  function keep(active: string | null) {
+    localStorage.setItem(
+      STASHES_KEY,
+      JSON.stringify({
+        version: 1,
+        active,
+        stashes: [
+          { name: "Home", threads: HOME },
+          { name: "Kit", threads: KIT },
+        ],
+      }),
+    );
+  }
+
+  function onlySwitch(name = "Home"): HTMLElement | null {
+    const found = screen.queryByRole("checkbox", { name: `Only threads from ${name}`, hidden: true });
+    return found === null ? null : reveal(found);
+  }
+
+  /** The `stash` field of each conversion, read back; null where none was sent. */
+  function sentStashes(fetchMock: ReturnType<typeof stubApi>): unknown[] {
+    return sent(fetchMock, "stash").map((field) => (field === null ? null : JSON.parse(field as string)));
+  }
+
+  async function firstConversion() {
+    const fetchMock = stubApi();
+    await renderLive();
+    chooseFile();
+    await wait(QUIET_MS);
+    await settle();
+    return fetchMock;
+  }
+
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  afterEach(() => {
+    localStorage.clear();
+  });
+
+  it("offers no switch with no active stash", async () => {
+    keep(null);
+    stubApi();
+    await renderForm();
+    showTab("Pattern");
+    expect(onlySwitch()).toBeNull();
+  });
+
+  it("offers Only threads from the active stash, off, and sends its threads to mark the key", async () => {
+    keep("Home");
+    const fetchMock = await firstConversion();
+    expect(onlySwitch()).not.toBeChecked();
+    expect(sentStashes(fetchMock)).toEqual([HOME]);
+    expect(sent(fetchMock, "stash_only")).toEqual(["false"]);
+  });
+
+  it("sends stash_only true once the switch is on, and nothing for the same inputs again", async () => {
+    keep("Home");
+    const fetchMock = await firstConversion();
+
+    fireEvent.click(onlySwitch() as HTMLElement);
+    await wait(QUIET_MS);
+    await settle();
+    expect(sent(fetchMock, "stash_only")).toEqual(["false", "true"]);
+
+    fireEvent.click(onlySwitch() as HTMLElement);
+    fireEvent.click(onlySwitch() as HTMLElement);
+    await wait(10 * QUIET_MS);
+    expect(posted(fetchMock, "/api/patterns")).toHaveLength(2);
+  });
+
+  it("converts again with the new skeins of the active stash, and with another stash's threads", async () => {
+    keep("Home");
+    const fetchMock = await firstConversion();
+
+    showTab("Pattern");
+    fireEvent.click(screen.getByRole("button", { name: "Manage stashes" }));
+    const dialog = screen.getByRole("dialog", { name: "Stashes" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Increase Skeins of 310" }));
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    await wait(QUIET_MS);
+    await settle();
+    expect(sentStashes(fetchMock)).toEqual([
+      HOME,
+      [
+        { code: "310", skeins: 3 },
+        { code: "Blanc", skeins: 1 },
+      ],
+    ]);
+
+    choose("Active stash", "Kit");
+    await wait(QUIET_MS);
+    await settle();
+    expect(sentStashes(fetchMock)).toHaveLength(3);
+    expect(sentStashes(fetchMock)[2]).toEqual(KIT);
+  });
+
+  it("turns the switch off with the active stash deleted, and sends no stash", async () => {
+    keep("Home");
+    const fetchMock = await firstConversion();
+    fireEvent.click(onlySwitch() as HTMLElement);
+    await wait(QUIET_MS);
+    await settle();
+
+    fireEvent.click(screen.getByRole("button", { name: "Manage stashes" }));
+    const dialog = screen.getByRole("dialog", { name: "Stashes" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete Home" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    await wait(QUIET_MS);
+    await settle();
+
+    expect(onlySwitch()).toBeNull();
+    expect(sentStashes(fetchMock)).toEqual([HOME, HOME, null]);
+    expect(sent(fetchMock, "stash_only")).toEqual(["false", "true", "false"]);
+  });
+
+  it("holds the download while a stash edit waits, then asks for the PDF with the preview's stash", async () => {
+    keep("Home");
+    const fetchMock = stubApi({ pdf: () => Promise.resolve(pdfResponse()) });
+    stubSave();
+    await renderLive();
+    chooseFile();
+    await wait(QUIET_MS);
+    await settle();
+
+    fireEvent.click(onlySwitch() as HTMLElement);
+    choose("Active stash", "Kit");
+    expect(downloadButton()).toBeDisabled();
+    await wait(QUIET_MS);
+    await settle();
+    expect(downloadButton()).toBeEnabled();
+
+    fireEvent.click(downloadButton());
+    await settle();
+    const pdfs = posted(fetchMock, "/api/patterns/pdf");
+    expect(pdfs).toHaveLength(1);
+    expect(JSON.parse((pdfs[0] as FormData).get("stash") as string)).toEqual(KIT);
+    expect((pdfs[0] as FormData).get("stash_only")).toBe("true");
+  });
+
+  it("marks the key and says what to buy from the response", async () => {
+    keep("Home");
+    stubApi({
+      patterns: () =>
+        Promise.resolve(
+          json(200, {
+            ...PATTERN,
+            key: PATTERN.key.map((entry, index) => ({ ...entry, owned: index, to_buy: 1 - index })),
+            shopping: { threads: 1, skeins: 1 },
+          }),
+        ),
+    });
+    await renderLive();
+    chooseFile();
+    await wait(QUIET_MS);
+    await settle();
+
+    expect(screen.getByText("Buy 1")).toBeInTheDocument();
+    expect(screen.getByText("In stash")).toBeInTheDocument();
+    expect(screen.getByText("Shopping list: 1 thread, 1 skein")).toBeInTheDocument();
   });
 });
 

@@ -13,8 +13,11 @@ interface Chip {
   reset: Partial<Settings>;
 }
 
-/** The settings off their `/limits` default (or off state), in the order the API applies them. */
-function settingChips(settings: Settings, ranges: Limits["settings"]): Chip[] {
+/**
+ * The settings off their `/limits` default (or off state), in the order the API applies
+ * them; `stashName` is the active stash's.
+ */
+function settingChips(settings: Settings, ranges: Limits["settings"], stashName: string | null): Chip[] {
   const chips: Chip[] = [];
   const box = boxFromField(settings.crop);
   if (box !== null) {
@@ -26,6 +29,13 @@ function settingChips(settings: Settings, ranges: Limits["settings"]): Chip[] {
   }
   for (const field of ADJUSTMENTS) {
     chips.push(...offDefault(settings[field], ranges[field].default, ADJUSTMENT_LABELS[field], field));
+  }
+  if (settings.stashOnly && stashName !== null) {
+    chips.push({
+      action: `Turn off only threads from ${stashName}`,
+      text: `Only threads from ${stashName}`,
+      reset: { stashOnly: false },
+    });
   }
   if (settings.backgroundAsFabric) {
     chips.push({
@@ -59,6 +69,8 @@ function offDefault(value: string, initial: number, label: string, key: keyof Se
 export function ChangesPanel(props: {
   settings: Settings;
   ranges: Limits["settings"];
+  /** The active stash's name, for its chip; null with none. */
+  stashName?: string | null;
   /** Put a setting back; a crop's reset carries `crop: ""`. */
   onReset: (patch: Partial<Settings>) => void;
   changes: readonly Change[];
@@ -74,7 +86,7 @@ export function ChangesPanel(props: {
   notice: string | null;
 }) {
   const { changes, counts } = props;
-  const chips = settingChips(props.settings, props.ranges);
+  const chips = settingChips(props.settings, props.ranges, props.stashName ?? null);
   const total = chips.length + changes.length;
   return (
     <section aria-label="Changes" className="panel changes-panel">

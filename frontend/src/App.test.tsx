@@ -32,14 +32,15 @@ const PATTERN = {
   fabric_count: 14,
   grid: [[0, 1]],
   key: [
-    { code: "321", name: "Red", rgb: [199, 43, 59], stitches: 1, skeins: 1, symbol: "A", symbol_ink: "white" },
-    { code: "310", name: "Black", rgb: [0, 0, 0], stitches: 1, skeins: 1, symbol: "B", symbol_ink: "white" },
+    { code: "321", name: "Red", rgb: [199, 43, 59], stitches: 1, skeins: 1, symbol: "A", symbol_ink: "white", owned: 0, to_buy: 1 },
+    { code: "310", name: "Black", rgb: [0, 0, 0], stitches: 1, skeins: 1, symbol: "B", symbol_ink: "white", owned: 0, to_buy: 1 },
   ],
   total_stitches: 2,
   finished_size: { width_in: 0.14, height_in: 0.07, width_cm: 0.36, height_cm: 0.18 },
   isolated_stitches: { before: 2, after: 0 },
   converted: null,
   changed_cells: [],
+  shopping: { threads: 2, skeins: 2 },
 };
 
 /** What the viewer area says before there is a pattern to show. */

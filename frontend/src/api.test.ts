@@ -11,6 +11,7 @@ import {
   getNearestThreads,
   getThreads,
   inspectImage,
+  stashField,
   type Change,
   type Limits,
 } from "./api";
@@ -26,6 +27,8 @@ const SETTINGS = {
   readAs: "picture",
   crop: "",
   backgroundAsFabric: false,
+  stash: "",
+  stashOnly: false,
   brightness: "0",
   contrast: "0",
   saturation: "0",
@@ -42,12 +45,13 @@ const PATTERN: Pattern = {
   height: 1,
   fabric_count: 16,
   grid: [[0, null]],
-  key: [{ code: "310", name: "Black", rgb: [0, 0, 0], stitches: 1, skeins: 1, symbol: "A", symbol_ink: "white" }],
+  key: [{ code: "310", name: "Black", rgb: [0, 0, 0], stitches: 1, skeins: 1, symbol: "A", symbol_ink: "white", owned: 0, to_buy: 1 }],
   total_stitches: 1,
   finished_size: { width_in: 0.125, height_in: 0.0625, width_cm: 0.3175, height_cm: 0.15875 },
   isolated_stitches: { before: 1, after: 1 },
   converted: null,
   changed_cells: [],
+  shopping: { threads: 1, skeins: 1 },
 };
 
 function image(size?: number): File {
@@ -450,6 +454,8 @@ describe("changes on the wire", () => {
     readAs: "picture",
     crop: "",
     backgroundAsFabric: false,
+    stash: "",
+    stashOnly: false,
     brightness: "0",
     contrast: "0",
     saturation: "0",
@@ -535,6 +541,55 @@ describe("changes on the wire", () => {
   });
 });
 
+describe("the stash on the wire", () => {
+  const CHART = {
+    variant: "colour",
+    paper: "A4",
+    orientation: "portrait",
+    split: "cells",
+    pagesAcross: "2",
+    pagesDown: "2",
+    overlap: "2",
+    centreLines: false,
+    fabricColour: "#ffffff",
+  } as const;
+  const HOME = stashField([
+    { code: "310", skeins: 2 },
+    { code: "Blanc", skeins: 1 },
+  ]);
+
+  /** The body of the one request sent: the conversion's, or the PDF's. */
+  async function sentBody(pdf: boolean, settings: typeof SETTINGS & { stash: string; stashOnly: boolean }) {
+    const fetchMock = stubFetch(pdf ? new Response(new Blob(["%PDF"]), { status: 200 }) : json(200, PATTERN));
+    if (pdf) {
+      await downloadPdf(image(), settings, CHART, LIMIT);
+    } else {
+      await convertImage(image(), settings, LIMIT);
+    }
+    const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    return init.body as FormData;
+  }
+
+  it.each([false, true])("sends the stash's threads and stash_only on (PDF: %s)", async (pdf) => {
+    const body = await sentBody(pdf, { ...SETTINGS, stash: HOME, stashOnly: true });
+    expect(JSON.parse(body.get("stash") as string)).toEqual([
+      { code: "310", skeins: 2 },
+      { code: "Blanc", skeins: 1 },
+    ]);
+    expect(body.get("stash_only")).toBe("true");
+  });
+
+  it.each([false, true])("sends no stash and stash_only false with none (PDF: %s)", async (pdf) => {
+    const body = await sentBody(pdf, { ...SETTINGS, stash: "", stashOnly: false });
+    expect(body.has("stash")).toBe(false);
+    expect(body.get("stash_only")).toBe("false");
+  });
+
+  it("spells an empty stash as an empty list", () => {
+    expect(stashField([])).toBe("[]");
+  });
+});
+
 describe("adjustments on the wire", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
@@ -551,6 +606,8 @@ describe("adjustments on the wire", () => {
     readAs: "picture",
     crop: "",
     backgroundAsFabric: false,
+    stash: "",
+    stashOnly: false,
     ...adjustments,
   };
   const chart = {
@@ -617,6 +674,8 @@ describe("chart layout on the wire", () => {
     readAs: "picture",
     crop: "",
     backgroundAsFabric: false,
+    stash: "",
+    stashOnly: false,
     brightness: "0",
     contrast: "0",
     saturation: "0",

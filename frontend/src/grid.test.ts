@@ -5,7 +5,7 @@ import type { KeyEntry } from "./pattern";
 
 function entry(code: string, rgb: [number, number, number]): KeyEntry {
   // The ink plays no part in the colours; any value types.
-  return { code, name: `Thread ${code}`, rgb, stitches: 1, skeins: 1, symbol: code, symbol_ink: "black" };
+  return { code, name: `Thread ${code}`, rgb, stitches: 1, skeins: 1, symbol: code, symbol_ink: "black", owned: 0, to_buy: 1 };
 }
 
 function cell(pixels: Uint8ClampedArray, index: number): number[] {
