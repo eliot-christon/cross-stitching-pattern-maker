@@ -7,8 +7,8 @@ import { PatternPreview } from "./PatternPreview";
 
 function makePattern(overrides: Partial<Pattern> = {}): Pattern {
   const key: KeyEntry[] = [
-    { code: "321", name: "Red", rgb: [199, 43, 59], stitches: 5, skeins: 1, symbol: "Z", symbol_ink: "white" },
-    { code: "310", name: "Black", rgb: [0, 0, 0], stitches: 9, skeins: 2, symbol: "A", symbol_ink: "white" },
+    { code: "321", name: "Red", rgb: [199, 43, 59], stitches: 5, skeins: 1, symbol: "Z", symbol_ink: "white", owned: 0, to_buy: 1 },
+    { code: "310", name: "Black", rgb: [0, 0, 0], stitches: 9, skeins: 2, symbol: "A", symbol_ink: "white", owned: 0, to_buy: 2 },
   ];
   return {
     width: 40,
@@ -21,6 +21,7 @@ function makePattern(overrides: Partial<Pattern> = {}): Pattern {
     isolated_stitches: { before: 0, after: 0 },
     converted: null,
     changed_cells: [],
+    shopping: { threads: 2, skeins: 3 },
     ...overrides,
   };
 }
@@ -236,9 +237,9 @@ describe("PatternPreview before and after cleanup", () => {
       converted: {
         grid: [[0, 2, null]],
         key: [
-          { code: "321", name: "Red", rgb: [199, 43, 59], stitches: 1, skeins: 1, symbol: "Z", symbol_ink: "white" },
-          { code: "310", name: "Black", rgb: [0, 0, 0], stitches: 0, skeins: 0, symbol: "A", symbol_ink: "white" },
-          { code: "Blanc", name: "White", rgb: [252, 251, 248], stitches: 1, skeins: 1, symbol: "B", symbol_ink: "black" },
+          { code: "321", name: "Red", rgb: [199, 43, 59], stitches: 1, skeins: 1, symbol: "Z", symbol_ink: "white", owned: 0, to_buy: 1 },
+          { code: "310", name: "Black", rgb: [0, 0, 0], stitches: 0, skeins: 0, symbol: "A", symbol_ink: "white", owned: 0, to_buy: 0 },
+          { code: "Blanc", name: "White", rgb: [252, 251, 248], stitches: 1, skeins: 1, symbol: "B", symbol_ink: "black", owned: 0, to_buy: 1 },
         ],
         total_stitches: 2,
       },
@@ -369,5 +370,77 @@ describe("PatternPreview key entries", () => {
     fireEvent.keyDown(rows[1] as HTMLElement, { key: "Enter" });
 
     expect(onReplace.mock.calls.map(([entry]) => (entry as KeyEntry).code)).toEqual(["310", "321"]);
+  });
+});
+
+describe("PatternPreview with a stash", () => {
+  const BADGED: KeyEntry[] = [
+    { code: "310", name: "Black", rgb: [0, 0, 0], stitches: 9, skeins: 2, symbol: "A", symbol_ink: "white", owned: 2, to_buy: 0 },
+    { code: "321", name: "Red", rgb: [199, 43, 59], stitches: 5, skeins: 3, symbol: "Z", symbol_ink: "white", owned: 1, to_buy: 2 },
+    { code: "666", name: "Bright Red", rgb: [227, 29, 66], stitches: 1, skeins: 1, symbol: "B", symbol_ink: "white", owned: 0, to_buy: 1 },
+  ];
+
+  function setClipboard(writeText: ((text: string) => Promise<void>) | undefined) {
+    Object.defineProperty(navigator, "clipboard", {
+      value: writeText === undefined ? undefined : { writeText },
+      configurable: true,
+    });
+  }
+
+  afterEach(() => {
+    setClipboard(undefined);
+  });
+
+  it("marks each entry In stash, Short by N or Buy N, in a column the cards label", () => {
+    render(<PatternPreview pattern={makePattern({ key: BADGED, shopping: { threads: 2, skeins: 3 } })} marked />);
+
+    const [header, ...rows] = keyRows();
+    expect(within(header as HTMLElement).getByRole("columnheader", { name: "Stash" })).toBeInTheDocument();
+    expect(rows.map((row) => cellTexts(row).at(-1))).toEqual(["In stash", "Short by 2", "Buy 1"]);
+    const badgeCell = within(rows[0] as HTMLElement).getAllByRole("cell").at(-1);
+    expect(badgeCell).toHaveAttribute("data-label", "Stash");
+  });
+
+  it.each([
+    [{ threads: 4, skeins: 7 }, "Shopping list: 4 threads, 7 skeins"],
+    [{ threads: 1, skeins: 1 }, "Shopping list: 1 thread, 1 skein"],
+    [{ threads: 0, skeins: 0 }, "Shopping list: nothing to buy"],
+  ])("says the shopping list %o as %s", (shopping, line) => {
+    render(<PatternPreview pattern={makePattern({ shopping })} marked />);
+    expect(screen.getByText(line)).toBeInTheDocument();
+  });
+
+  it("shows no badge and no shopping line without a stash", () => {
+    render(<PatternPreview pattern={makePattern({ key: BADGED })} />);
+
+    const [header, ...rows] = keyRows();
+    expect(within(header as HTMLElement).queryByRole("columnheader", { name: "Stash" })).toBeNull();
+    expect(rows.every((row) => !/In stash|Short by|Buy/.test(row.textContent ?? ""))).toBe(true);
+    expect(screen.queryByText(/Shopping list/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Copy shopping list" })).toBeNull();
+  });
+
+  it("copies the entries to buy, one code and skeins line each in key order", async () => {
+    const writeText = vi.fn(() => Promise.resolve());
+    setClipboard(writeText);
+    render(<PatternPreview pattern={makePattern({ key: BADGED, shopping: { threads: 2, skeins: 3 } })} marked />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Copy shopping list" }));
+    expect(await screen.findByText(/^Copied/)).toBeInTheDocument();
+    expect(writeText).toHaveBeenCalledWith("321 2\n666 1");
+  });
+
+  it("shows the list to copy by hand when the clipboard refuses", async () => {
+    setClipboard(() => Promise.reject(new Error("denied")));
+    render(<PatternPreview pattern={makePattern({ key: BADGED, shopping: { threads: 2, skeins: 3 } })} marked />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Copy shopping list" }));
+    const field = await screen.findByRole("textbox", { name: "The shopping list as text: select it and copy it" });
+    expect(field).toHaveValue("321 2\n666 1");
+  });
+
+  it("offers no copy with nothing to buy", () => {
+    render(<PatternPreview pattern={makePattern({ shopping: { threads: 0, skeins: 0 } })} marked />);
+    expect(screen.queryByRole("button", { name: "Copy shopping list" })).toBeNull();
   });
 });

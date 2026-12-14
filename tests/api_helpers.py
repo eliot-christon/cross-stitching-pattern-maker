@@ -3,11 +3,14 @@ for a core pattern, written out here rather than taken from the API's own code.
 `conftest.py` registers this module for pytest's assertion rewriting."""
 
 import io
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 import numpy as np
+from fastapi.testclient import TestClient
 from PIL import Image
 
+from cross_stitch.api.app import MAX_UPLOAD_BYTES, app
 from cross_stitch.export import pattern_symbols, symbol_ink
 from cross_stitch.pattern import EMPTY, Pattern, convert_image
 from cross_stitch.threads import dmc_thread
@@ -74,8 +77,11 @@ def grid_json(pattern: Pattern) -> list[list[int | None]]:
     return [[None if cell == EMPTY else cell for cell in row] for row in pattern.grid.tolist()]
 
 
-def key_json(pattern: Pattern) -> list[dict[str, Any]]:
+def key_json(pattern: Pattern, owned: Mapping[str, int] | None = None) -> list[dict[str, Any]]:
+    """The key entries as the API sends them, `owned` giving the stash's skeins by code as
+    the table spells it (none: no stash); an entry needs what it lacks of its skeins."""
     symbols = pattern_symbols(pattern)
+    stash = owned or {}
     return [
         {
             "code": entry.thread.code,
@@ -85,6 +91,40 @@ def key_json(pattern: Pattern) -> list[dict[str, Any]]:
             "skeins": entry.skeins,
             "symbol": symbol,
             "symbol_ink": symbol_ink(entry.thread.rgb),
+            "owned": stash.get(entry.thread.code, 0),
+            "to_buy": max(0, entry.skeins - stash.get(entry.thread.code, 0)),
         }
         for entry, symbol in zip(pattern.key, symbols, strict=True)
+    ]
+
+
+def shopping_json(key: Sequence[Mapping[str, Any]]) -> dict[str, int]:
+    """The response's `shopping` for its key: the entries with skeins to buy, and those
+    skeins."""
+    return {
+        "threads": sum(1 for entry in key if entry["to_buy"] > 0),
+        "skeins": sum(entry["to_buy"] for entry in key),
+    }
+
+
+def assert_only_refused_as_no_image(routes: Sequence[str], fields: Mapping[str, str]) -> None:
+    """Each of `routes` refuses the largest upload it takes, sent with `fields`, only for
+    not being an image (a 400), so the request is within every size limit."""
+    client = TestClient(app)
+    upload = b"\x00" * MAX_UPLOAD_BYTES
+    for route in routes:
+        response = client.post(
+            route, data=fields, files={"image": ("image.png", upload, "image/png")}
+        )
+        assert response.status_code == 400, (route, response.status_code)
+        assert "image" in response.json()["detail"]
+
+
+def schema_properties(name: str) -> list[dict[str, Any]]:
+    """Every property called `name` in the API's OpenAPI schemas."""
+    schemas = app.openapi()["components"]["schemas"]
+    return [
+        schema["properties"][name]
+        for schema in schemas.values()
+        if name in schema.get("properties", {})
     ]

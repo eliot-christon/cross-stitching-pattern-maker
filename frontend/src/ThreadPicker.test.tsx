@@ -197,3 +197,64 @@ describe("ThreadPicker painting", () => {
     expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(["/api/threads"]);
   });
 });
+
+describe("ThreadPicker with a stash", () => {
+  const TABLE: DmcThread[] = [
+    ...WHITES,
+    { code: "321", name: "Red", rgb: [199, 43, 59] },
+    { code: "666", name: "Bright Red", rgb: [227, 29, 66] },
+  ];
+  const HOME = {
+    name: "Home",
+    threads: [
+      { code: "310", skeins: 2 },
+      { code: "321", skeins: 1 },
+      { code: "666", skeins: 1 },
+    ],
+  };
+
+  function sections(): (string | null)[] {
+    return within(screen.getByRole("dialog"))
+      .getAllByRole("region")
+      .map((region) => region.getAttribute("aria-label"));
+  }
+
+  it("offers the stash's other threads after Remove and before the nearest ones", async () => {
+    stubApi(TABLE, () => json(200, NEAREST));
+    render(<ThreadPicker from={BLACK} stash={HOME} onPick={vi.fn()} onClose={vi.fn()} />);
+
+    await screen.findByText("Bright Red");
+    expect(sections()).toEqual(["Remove", "In stash Home", "Nearest threads", "All threads"]);
+    expect(choiceCodes("In stash Home")).toEqual(["321", "666"]);
+  });
+
+  it("offers, when painting, the stash's threads not in the pattern after the pattern's", async () => {
+    stubApi(TABLE, json(500, {}));
+    const onPick = vi.fn();
+    render(<ThreadPicker paint={[BLACK]} stash={HOME} onPick={onPick} onClose={vi.fn()} />);
+
+    await screen.findByText("Bright Red");
+    expect(sections()).toEqual(["In the pattern", "In stash Home", "All threads"]);
+    expect(choiceCodes("In the pattern")).toEqual(["310"]);
+    expect(choiceCodes("In stash Home")).toEqual(["321", "666"]);
+    fireEvent.click(screen.getByText("Bright Red"));
+    expect(onPick).toHaveBeenCalledWith({ code: "666", name: "Bright Red", rgb: [227, 29, 66] });
+  });
+
+  it("still finds any DMC thread through the search", async () => {
+    stubApi(TABLE, () => json(200, NEAREST));
+    render(<ThreadPicker from={BLACK} stash={HOME} onPick={vi.fn()} onClose={vi.fn()} />);
+
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "white" } });
+    await screen.findByText("Off White");
+    expect(choiceCodes("All threads")).toEqual(["746", "B5200", "Blanc", "3865", "01"]);
+  });
+
+  it("has no stash section with no stash", async () => {
+    stubApi(TABLE, () => json(200, NEAREST));
+    render(<ThreadPicker from={BLACK} stash={null} onPick={vi.fn()} onClose={vi.fn()} />);
+
+    await screen.findByText("Black Brown");
+    expect(sections()).toEqual(["Remove", "Nearest threads", "All threads"]);
+  });
+});

@@ -811,6 +811,18 @@ select {
     grid-area: skeins;
   }
 
+  .key tr.key-entry:has(.key-stash) {
+    grid-template-areas:
+      "swatch symbol code"
+      "name name name"
+      "stitches skeins skeins"
+      "stash stash stash";
+  }
+
+  .key .key-stash {
+    grid-area: stash;
+  }
+
   .key .key-count::before {
     content: attr(data-label) " ";
     color: var(--muted);
@@ -1590,4 +1602,190 @@ select {
 .section-preview figcaption {
   font-size: var(--text-xs);
   color: var(--muted);
+}
+
+/* Stashes: the Pattern tab's section and the manager, a dialog like the thread picker. */
+.stash-section {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+}
+
+.stash-active {
+  margin: 0;
+  font-weight: 600;
+}
+
+.stash-notice {
+  margin: 0;
+}
+
+.button-quiet {
+  border-color: var(--border);
+  color: var(--text);
+  box-shadow: none;
+  padding: var(--space-1) var(--space-3);
+}
+
+.button-danger {
+  border-color: var(--danger);
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.stash-manager {
+  width: min(640px, 100%);
+}
+
+.stash-manager input[type="text"],
+.stash-manager textarea {
+  font: inherit;
+  width: 100%;
+  color: var(--text);
+  background: var(--sunk);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: var(--space-2);
+}
+
+.stash-list,
+.stash-threads,
+.stash-reports {
+  list-style: none;
+  margin: 0 0 var(--space-3);
+  padding: 0;
+  display: grid;
+  gap: var(--space-1);
+}
+
+.stash-row,
+.stash-thread {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.stash-row.is-editing {
+  border-color: var(--accent);
+}
+
+.stash-name {
+  font: inherit;
+  font-weight: 600;
+  flex: 1 1 8rem;
+  text-align: left;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.stash-count {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.stash-badge {
+  font-size: var(--text-xs);
+  font-weight: 600;
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.stash-row-form,
+.stash-create {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--space-2);
+  width: 100%;
+}
+
+.stash-row-form p {
+  margin: 0;
+  flex: 1 1 100%;
+}
+
+.stash-create .field,
+.stash-row-form .field {
+  flex: 1 1 12rem;
+}
+
+.stash-thread .thread-choice-name {
+  flex: 1 1 8rem;
+}
+
+.stash-thread .field {
+  margin: 0;
+}
+
+.stash-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+
+.stash-paste,
+.stash-pasted {
+  display: grid;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+
+.stash-reports li {
+  color: var(--danger);
+  font-size: var(--text-sm);
+}
+
+/* What the stash sent covers of each key entry: the words carry it, the colour echoes it. */
+
+.key-stash-badge {
+  display: inline-block;
+  font-size: var(--text-xs);
+  font-weight: 600;
+  white-space: nowrap;
+  padding: 2px var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--text);
+}
+
+.key-stash-badge.is-held {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.key-stash-badge.is-short {
+  border-color: var(--thread-2);
+}
+
+.key-stash-badge.is-buy {
+  border-color: var(--danger);
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.shopping {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  margin: var(--space-4) 0 var(--space-2);
+}
+
+.shopping-line {
+  margin: 0;
+  font-weight: 600;
+}
+
+.shopping .field {
+  flex-basis: 100%;
 }

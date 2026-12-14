@@ -7,6 +7,7 @@ import {
   type NearThread,
   type ThreadsResult,
 } from "./api";
+import type { Stash } from "./stashes";
 import { FabricSwatch, Swatch, type Rgb } from "./swatch";
 
 /** The thread being replaced: the key entry's code, name and colour. */
@@ -19,11 +20,12 @@ export interface PickedFrom {
 /** Most search results shown at once; a narrower query finds the rest. */
 const SEARCH_LIMIT = 60;
 
-// The DMC table is fetched once per page load, whatever the number of pickers opened. A
-// failed fetch is forgotten, so the next picker asks again.
+// The DMC table is fetched once per page load, whatever the number of pickers and stash
+// editors opened. A failed fetch is forgotten, so the next one asks again.
 let table: Promise<ThreadsResult<DmcThread>> | null = null;
 
-function threadTable(): Promise<ThreadsResult<DmcThread>> {
+/** The DMC table, fetched once per page load. */
+export function threadTable(): Promise<ThreadsResult<DmcThread>> {
   if (table === null) {
     const pending = getThreads();
     table = pending;
@@ -91,18 +93,21 @@ function Choice(props: {
 
 /**
  * A dialog to choose a thread. With `from`, what replaces it: bare fabric (the thread
- * removed), its nearest threads, as the API ranks them, then a search by code or name over
- * the whole table; `onPick` gets the thread chosen, or `null` for bare fabric. With
- * `paint`, the thread to paint with: those threads (the pattern's) first, then the search;
- * no bare fabric (the eraser is its own tool).
+ * removed), the active `stash`'s threads, its nearest threads, as the API ranks them, then
+ * a search by code or name over the whole table; `onPick` gets the thread chosen, or
+ * `null` for bare fabric. With `paint`, the thread to paint with: those threads (the
+ * pattern's) first, then the stash's others, then the search; no bare fabric (the eraser
+ * is its own tool). The thread replaced is never offered.
  */
 export function ThreadPicker(
   props: {
     onPick: (thread: DmcThread | null) => void;
     onClose: () => void;
+    /** The active stash: its threads are offered before the rest. */
+    stash?: Stash | null;
   } & ({ from: PickedFrom; paint?: undefined } | { from?: undefined; paint: readonly DmcThread[] }),
 ) {
-  const { from, paint, onPick, onClose } = props;
+  const { from, paint, stash, onPick, onClose } = props;
   const titleId = useId();
   const [nearest, setNearest] = useState<Load<NearThread>>({ kind: "loading" });
   const [all, setAll] = useState<Load<DmcThread>>({ kind: "loading" });
@@ -130,6 +135,28 @@ export function ThreadPicker(
 
   const found = all.kind === "ready" ? searchThreads(all.threads, query, fromCode ?? "") : [];
   const title = from === undefined ? "Paint with" : `Replace DMC ${from.code} ${from.name}`;
+  const listed = new Set(paint?.map((thread) => thread.code) ?? [from?.code]);
+  const byCode = new Map(all.kind === "ready" ? all.threads.map((thread) => [thread.code, thread]) : []);
+  const stashThreads = (stash?.threads ?? []).flatMap(({ code }) => {
+    const thread = byCode.get(code);
+    return thread === undefined || listed.has(code) ? [] : [thread];
+  });
+  const stashSection = stash != null && (
+    <section aria-label={`In stash ${stash.name}`} className="picker-section">
+      <h3>{`In stash ${stash.name}`}</h3>
+      {all.kind === "loading" && <p className="picker-note">Loading...</p>}
+      {all.kind === "ready" && stashThreads.length === 0 && (
+        <p className="picker-note">No other thread in this stash.</p>
+      )}
+      {stashThreads.length > 0 && (
+        <ul className="thread-list">
+          {stashThreads.map((thread) => (
+            <Choice key={thread.code} thread={thread} onPick={onPick} />
+          ))}
+        </ul>
+      )}
+    </section>
+  );
 
   return (
     <div
@@ -170,6 +197,7 @@ export function ThreadPicker(
             </ul>
           </section>
         )}
+        {paint !== undefined && stashSection}
 
         {from !== undefined && (
           <section aria-label="Remove" className="picker-section">
@@ -180,6 +208,7 @@ export function ThreadPicker(
             </button>
           </section>
         )}
+        {from !== undefined && stashSection}
 
         {from !== undefined && (
           <section aria-label="Nearest threads" className="picker-section">

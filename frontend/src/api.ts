@@ -1,4 +1,5 @@
 import type { Pattern } from "./pattern";
+import type { StashEntry } from "./stashText";
 
 /** The conversion endpoint, on the page's own origin; the Vite dev server proxies it. */
 export const PATTERNS_URL = "/api/patterns";
@@ -47,6 +48,14 @@ export interface Limits {
     /** The largest coordinate of a point, either sign. */
     max_coordinate: number;
   };
+  /** What the `stash` field of the pattern routes accepts. */
+  stash: {
+    max_entries: number;
+    /** UTF-8 bytes of the whole field. */
+    max_bytes: number;
+    /** The skeins of one stash thread. */
+    skeins: SettingLimits;
+  };
 }
 
 /** The image adjustments, as their form fields (and `/limits` keys) spell them, in order. */
@@ -88,6 +97,13 @@ export interface Settings extends Adjustments {
   crop: string;
   /** Leave the background (the border's thread, where it joins the border) bare fabric. */
   backgroundAsFabric: boolean;
+  /**
+   * The active stash's threads as the API's `stash` field spells them (`stashField`); ""
+   * with no active stash, when the field is not sent.
+   */
+  stash: string;
+  /** Convert with the stash's threads only, sent as `stash_only`. */
+  stashOnly: boolean;
 }
 
 /** The `read_as` that resamples the image to the width, as any photo is converted. */
@@ -167,6 +183,11 @@ export function changesField(changes: readonly Change[]): string {
       }
     }),
   );
+}
+
+/** A stash's threads as the API's `stash` field spells them: JSON of `{code, skeins}`. */
+export function stashField(threads: readonly StashEntry[]): string {
+  return JSON.stringify(threads.map(({ code, skeins }) => ({ code, skeins })));
 }
 
 /** The chart options `POST /patterns/pdf` accepts, as its form fields spell them. */
@@ -283,6 +304,10 @@ function appendSettings(
   body.append("confetti_size", settings.confettiSize);
   body.append("read_as", settings.readAs);
   body.append("background_as_fabric", settings.backgroundAsFabric ? "true" : "false");
+  if (settings.stash !== "") {
+    body.append("stash", settings.stash);
+  }
+  body.append("stash_only", settings.stashOnly ? "true" : "false");
   if (settings.crop !== "") {
     body.append("crop", settings.crop);
   }

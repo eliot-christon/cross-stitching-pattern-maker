@@ -1,11 +1,78 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
 import type { KeyEntry, Pattern } from "./pattern";
 import { PatternViewer, type ViewerEditing, type ViewerShows } from "./PatternViewer";
+import { formatStashText } from "./stashText";
 import { Swatch } from "./swatch";
 
 /** The key's columns after the swatch, as their headers read. */
 const COLUMNS = ["Symbol", "Code", "Name", "Stitches", "Skeins"] as const;
+
+/** "1 thread", "4 threads". */
+function counted(count: number, noun: string): string {
+  return `${count} ${noun}${count === 1 ? "" : "s"}`;
+}
+
+/** What the stash sent covers of an entry, from the API's `owned` and `to_buy`. */
+function stashBadge(entry: KeyEntry): { text: string; kind: "held" | "short" | "buy" } {
+  if (entry.to_buy === 0) {
+    return { text: "In stash", kind: "held" };
+  }
+  return entry.owned > 0
+    ? { text: `Short by ${entry.to_buy}`, kind: "short" }
+    : { text: `Buy ${entry.to_buy}`, kind: "buy" };
+}
+
+type Copy = { kind: "idle" } | { kind: "copied"; text: string } | { kind: "manual"; text: string };
+
+/**
+ * The shopping list's line, from the API's `shopping`, and a button copying the entries to
+ * buy as a stash's text (one `code to_buy` line each, in key order).
+ */
+function ShoppingList({ pattern }: { pattern: Pattern }) {
+  const { threads, skeins } = pattern.shopping;
+  const [copy, setCopy] = useState<Copy>({ kind: "idle" });
+  const text = formatStashText(
+    pattern.key.filter((entry) => entry.to_buy > 0).map((entry) => ({ code: entry.code, skeins: entry.to_buy })),
+  );
+  const copyList = async () => {
+    try {
+      if (navigator.clipboard === undefined) {
+        throw new Error("no clipboard");
+      }
+      await navigator.clipboard.writeText(text);
+      setCopy({ kind: "copied", text });
+    } catch {
+      setCopy({ kind: "manual", text });
+    }
+  };
+  return (
+    <div className="shopping">
+      <p className="shopping-line">
+        {threads === 0
+          ? "Shopping list: nothing to buy"
+          : `Shopping list: ${counted(threads, "thread")}, ${counted(skeins, "skein")}`}
+      </p>
+      {threads > 0 && (
+        <button type="button" className="button" onClick={() => void copyList()}>
+          Copy shopping list
+        </button>
+      )}
+      {/* A copy of an earlier list says nothing about this one. */}
+      {copy.kind === "copied" && copy.text === text && (
+        <p role="status" className="field-hint">
+          Copied: paste it into a stash with "Add to counts" once bought.
+        </p>
+      )}
+      {copy.kind === "manual" && copy.text === text && (
+        <label className="field">
+          <span className="field-label">The shopping list as text: select it and copy it</span>
+          <textarea readOnly rows={Math.min(8, Math.max(2, threads))} value={text} />
+        </label>
+      )}
+    </div>
+  );
+}
 
 export function PatternPreview(props: {
   pattern: Pattern;
@@ -18,8 +85,10 @@ export function PatternPreview(props: {
   fabric?: string;
   /** The viewer's edit tools; none, it only views. */
   editing?: ViewerEditing;
+  /** The pattern was converted with a stash: each entry says what it covers, and what to buy. */
+  marked?: boolean;
 }) {
-  const { pattern, onReplace, pdfView, onShowChange, fabric, editing } = props;
+  const { pattern, onReplace, pdfView, onShowChange, fabric, editing, marked = false } = props;
   const { width, height, finished_size: size } = pattern;
 
   return (
@@ -57,6 +126,8 @@ export function PatternPreview(props: {
         </div>
       </dl>
 
+      {marked && <ShoppingList pattern={pattern} />}
+
       {/* Explicit roles: below 800 px the rows are laid out as cards, and some browsers
           drop a table's semantics when CSS changes its display. */}
       <table className="key" role="table">
@@ -69,6 +140,11 @@ export function PatternPreview(props: {
                 {column}
               </th>
             ))}
+            {marked && (
+              <th scope="col" role="columnheader">
+                Stash
+              </th>
+            )}
           </tr>
         </thead>
         <tbody>
@@ -109,6 +185,11 @@ export function PatternPreview(props: {
               <td role="cell" className="key-count" data-label="Skeins">
                 {String(entry.skeins)}
               </td>
+              {marked && (
+                <td role="cell" className="key-stash" data-label="Stash">
+                  <span className={`key-stash-badge is-${stashBadge(entry).kind}`}>{stashBadge(entry).text}</span>
+                </td>
+              )}
             </tr>
           ))}
         </tbody>

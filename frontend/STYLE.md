@@ -127,6 +127,21 @@ Each kind of value has its own control, all in `src/controls.tsx`, labels above:
 - In each tab, settings are grouped under small muted headings (Adjustments, Size and
   threads, Cleanup).
 - The primary button (Download PDF) is filled with the accent; other buttons are outlined.
+  A quiet button (a row's Rename, Delete, Remove) has a `--border` outline and `--text`
+  label; the button that confirms a deletion is `--danger` on `--danger-soft`.
+- Stashes: in the Pattern tab, the active stash's name in bold, a segmented choice of the
+  active one ("No stash" first) and a "Manage stashes" button. The manager is a dialog
+  like the thread picker: each stash a bordered row (the one being edited outlined in the
+  accent, the active one with a small filled "Active" badge), then the edited stash's
+  threads as rows of swatch, code, name, skeins stepper and Remove, the search to add, and
+  "Copy as text" / "Paste codes". Rename and delete confirm inside the row, never in a
+  browser dialog.
+- With a stash, the stash section adds the "Only threads from <name>" switch, and each key
+  entry (table row and card) a small outlined badge in its own last column, the card's last
+  line: "In stash" in `--accent`, "Short by N" with a `--thread-2` outline in `--text`,
+  "Buy N" in `--danger` on `--danger-soft`. The words carry the meaning; the colour only
+  echoes it. Above the key, the shopping list's line in bold ("Shopping list: 4 threads,
+  7 skeins") with an outlined "Copy shopping list" button beside it.
 - Status messages are a small muted line; errors use `--danger` text on a `--danger-soft`
   card. One status at a time.
 - Focus is always visible: a 2 px `--focus` ring with a 2 px offset.

@@ -12,7 +12,7 @@ decoding, and the JSON shape. Run locally with
 import io
 import json
 import warnings
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import asdict, dataclass
 from typing import Annotated, Literal
 
@@ -24,6 +24,7 @@ from starlette.formparsers import MultiPartParser
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from cross_stitch.api import changes as _changes
+from cross_stitch.api import stash as _stash
 from cross_stitch.api.grid import MAX_HEIGHT, MAX_WIDTH
 from cross_stitch.export import (
     MAX_OVERLAP,
@@ -65,7 +66,7 @@ from cross_stitch.pattern import (
     unscale_pixel_art,
     unstitch,
 )
-from cross_stitch.threads import dmc_thread, dmc_threads, similar_dmc
+from cross_stitch.threads import Thread, dmc_thread, dmc_threads, similar_dmc
 
 __all__ = ["MAX_UPLOAD_BYTES", "app"]
 
@@ -99,9 +100,9 @@ _GAMMA = _Setting(min=0.25, max=4.0, step=0.05, default=1.0)
 # The chart layout of `POST /patterns/pdf`.
 _PAGES = _Setting(min=1, max=MAX_PAGES, step=1, default=2)
 _OVERLAP = _Setting(min=0, max=MAX_OVERLAP, step=1, default=OVERLAP)
-# Room for the multipart framing and the form fields around the image, `changes` the
-# largest of them.
-_MAX_BODY_BYTES = MAX_UPLOAD_BYTES + _changes.MAX_BYTES + 64 * 1024
+# Room for the multipart framing and the form fields around the image, `changes` and
+# `stash` the largest of them.
+_MAX_BODY_BYTES = MAX_UPLOAD_BYTES + _changes.MAX_BYTES + _stash.MAX_BYTES + 64 * 1024
 _TOO_LARGE = f"the upload is larger than {MAX_UPLOAD_BYTES} bytes"
 
 # Starlette writes an uploaded file over `spool_max_size` to a temporary file on disk.
@@ -119,6 +120,10 @@ class KeyEntryOut(BaseModel):
     """The chart symbol, from `cross_stitch.export.pattern_symbols` of this pattern."""
     symbol_ink: SymbolInk
     """The symbol's ink on this thread's colour, as the colour chart prints it."""
+    owned: int
+    """Skeins of this thread in the request's `stash`, 0 when it has none."""
+    to_buy: int
+    """Skeins still to buy: `skeins` less `owned`, never below 0."""
 
 
 class ThreadOut(BaseModel):
@@ -161,6 +166,15 @@ class ConvertedOut(BaseModel):
     total_stitches: int
 
 
+class ShoppingOut(BaseModel):
+    """What the pattern needs beyond the stash, from the key's `to_buy`."""
+
+    threads: int
+    """Key entries with `to_buy` above 0."""
+    skeins: int
+    """The sum of their `to_buy`."""
+
+
 class PatternOut(BaseModel):
     width: int
     height: int
@@ -175,6 +189,9 @@ class PatternOut(BaseModel):
     """The pattern before cleanup, or `null` when every cleanup setting is 0."""
     changed_cells: list[int] = Field(
         description="Cells each `changes` entry changed, in order (0: it did nothing)"
+    )
+    shopping: ShoppingOut = Field(
+        description="Threads and skeins to buy for this pattern beyond the `stash`"
     )
 
 
@@ -260,6 +277,17 @@ class ChangesLimitsOut(BaseModel):
     """The largest coordinate of a point, either sign: a page clamps to it."""
 
 
+class StashLimitsOut(BaseModel):
+    """What the `stash` field of the pattern routes accepts."""
+
+    max_entries: int
+    """One per DMC thread: a code may not repeat."""
+    max_bytes: int
+    """UTF-8 bytes of the whole field."""
+    skeins: SettingOut
+    """The skeins of one stash thread."""
+
+
 class LimitsOut(BaseModel):
     max_upload_bytes: int
     settings: dict[str, SettingOut]
@@ -268,6 +296,9 @@ class LimitsOut(BaseModel):
     `POST /patterns/pdf` takes."""
     changes: ChangesLimitsOut = Field(
         description="What the `changes` field of the pattern routes accepts"
+    )
+    stash: StashLimitsOut = Field(
+        description="What the `stash` field of the pattern routes accepts"
     )
 
 
@@ -302,6 +333,16 @@ _LIMITS = LimitsOut(
             default=_changes.BRUSH_DEFAULT,
         ),
         max_coordinate=_changes.MAX_COORDINATE,
+    ),
+    stash=StashLimitsOut(
+        max_entries=_stash.MAX_ENTRIES,
+        max_bytes=_stash.MAX_BYTES,
+        skeins=SettingOut(
+            min=_stash.SKEINS_MIN,
+            max=_stash.SKEINS_MAX,
+            step=_stash.SKEINS_STEP,
+            default=_stash.SKEINS_DEFAULT,
+        ),
     ),
 )
 
@@ -526,7 +567,8 @@ def _grid_json(pattern: Pattern) -> list[list[int | None]]:
     return [[None if cell == EMPTY else cell for cell in row] for row in pattern.grid.tolist()]
 
 
-def _key_json(pattern: Pattern) -> list[KeyEntryOut]:
+def _key_json(pattern: Pattern, owned: Mapping[Thread, int]) -> list[KeyEntryOut]:
+    """The key, each entry with the skeins `owned` of its thread and those to buy."""
     return [
         KeyEntryOut(
             code=entry.thread.code,
@@ -536,20 +578,22 @@ def _key_json(pattern: Pattern) -> list[KeyEntryOut]:
             skeins=entry.skeins,
             symbol=symbol,
             symbol_ink=symbol_ink(entry.thread.rgb),
+            owned=owned.get(entry.thread, 0),
+            to_buy=max(0, entry.skeins - owned.get(entry.thread, 0)),
         )
         for entry, symbol in zip(pattern.key, pattern_symbols(pattern), strict=True)
     ]
 
 
-def _to_json(cleaned: CleanedPattern, edited: Edited, *, with_converted: bool) -> PatternOut:
-    pattern = edited.pattern
-    converted = cleaned.converted
+def _to_json(converted: _Converted) -> PatternOut:
+    cleaned, pattern = converted.cleaned, converted.edited.pattern
+    key = _key_json(pattern, converted.owned)
     return PatternOut(
         width=pattern.width,
         height=pattern.height,
         fabric_count=pattern.fabric_count,
         grid=_grid_json(pattern),
-        key=_key_json(pattern),
+        key=key,
         total_stitches=pattern.total_stitches,
         finished_size=FinishedSizeOut(
             width_in=pattern.width_in,
@@ -561,13 +605,17 @@ def _to_json(cleaned: CleanedPattern, edited: Edited, *, with_converted: bool) -
             before=cleaned.isolated_before, after=isolated_stitches(pattern)
         ),
         converted=ConvertedOut(
-            grid=_grid_json(converted),
-            key=_key_json(converted),
-            total_stitches=converted.total_stitches,
+            grid=_grid_json(cleaned.converted),
+            key=_key_json(cleaned.converted, converted.owned),
+            total_stitches=cleaned.converted.total_stitches,
         )
-        if with_converted
+        if converted.cleanup_on
         else None,
-        changed_cells=list(edited.changed),
+        changed_cells=list(converted.edited.changed),
+        shopping=ShoppingOut(
+            threads=sum(1 for entry in key if entry.to_buy > 0),
+            skeins=sum(entry.to_buy for entry in key),
+        ),
     )
 
 
@@ -603,6 +651,8 @@ class _Converted:
     cleanup_on: bool
     edited: Edited
     """The cleaned pattern after the `changes`: the pattern shown and printed."""
+    owned: Mapping[Thread, int]
+    """The request's stash: each thread's skeins owned, in DMC source order."""
 
 
 def _cleanup(
@@ -639,7 +689,7 @@ def _cleanup(
 
 
 # Each parameter is a form field FastAPI reads; grouping them would hide them from /docs.
-def _converted(  # pylint: disable=too-many-arguments,too-many-positional-arguments
+def _converted(  # pylint: disable=too-many-arguments,too-many-positional-arguments,too-many-locals
     image: Annotated[UploadFile, File(description="The image to convert")],
     width: Annotated[int, Form(ge=_WIDTH.min, le=_WIDTH.max, description="Width in stitches")],
     max_colours: Annotated[
@@ -653,6 +703,7 @@ def _converted(  # pylint: disable=too-many-arguments,too-many-positional-argume
     ],
     cleanup: Annotated[_Cleanup, Depends(_cleanup)],
     adjustments: Annotated[Adjustments, Depends(_adjustments)],
+    stash_fields: Annotated[_stash.StashFields, Depends(_stash.stash_fields)],
     fabric_count: Annotated[
         float, Form(gt=0, allow_inf_nan=False, description="Stitches per inch")
     ] = 14.0,
@@ -687,6 +738,7 @@ def _converted(  # pylint: disable=too-many-arguments,too-many-positional-argume
     The settings come back with the pattern rather than through a second `Depends(_cleanup)`
     in a route: a dependency met twice reports each of its validation errors twice."""
     edits = _changes.read_changes(changes)
+    owned_stash = stash_fields.read()
     decoded = _source_grid(_read_image(image, crop, adjustments), read_as)
     if read_as != "picture":
         width = decoded.width
@@ -707,6 +759,7 @@ def _converted(  # pylint: disable=too-many-arguments,too-many-positional-argume
         width=width,
         max_colours=cleanup.colours_to_convert(max_colours) + int(background_fabric),
         fabric_count=fabric_count,
+        threads=owned_stash.threads,
     )
     if background_fabric:
         pattern = background_as_fabric(pattern)
@@ -715,6 +768,7 @@ def _converted(  # pylint: disable=too-many-arguments,too-many-positional-argume
         cleaned=cleaned,
         cleanup_on=cleanup.on,
         edited=edit_pattern(cleaned.pattern, edits),
+        owned=owned_stash.owned,
     )
 
 
@@ -829,7 +883,7 @@ def create_pattern(
 ) -> PatternOut:
     """Convert an image into a DMC cross-stitch pattern, with the pattern before cleanup
     when any cleanup setting is on."""
-    return _to_json(converted.cleaned, converted.edited, with_converted=converted.cleanup_on)
+    return _to_json(converted)
 
 
 # Each parameter is a form field FastAPI reads; grouping them would hide them from /docs.

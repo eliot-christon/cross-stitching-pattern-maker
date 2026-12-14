@@ -11,6 +11,7 @@ import math
 import numpy as np
 import numpy.typing as npt
 import pytest
+from pattern_helpers import assert_counts_add_up
 from PIL import Image
 
 from cross_stitch.pattern import (
@@ -71,23 +72,6 @@ def _code_grid(pattern: Pattern) -> list[list[str]]:
     ]
 
 
-def _assert_counts_add_up(pattern: Pattern) -> None:
-    grid = pattern.grid
-    assert grid.shape == (pattern.height, pattern.width)
-    assert grid.dtype == np.intp
-    stitched = grid != EMPTY
-    assert np.all((grid[stitched] >= 0) & (grid[stitched] < len(pattern.key)))
-    for index, entry in enumerate(pattern.key):
-        assert entry.stitches == int(np.count_nonzero(grid == index)), entry.thread.code
-        assert entry.stitches >= 1, entry.thread.code
-        assert entry.skeins == skeins_needed(entry.stitches, pattern.fabric_count)
-    assert isinstance(pattern.total_stitches, int)
-    assert sum(entry.stitches for entry in pattern.key) == pattern.total_stitches
-    assert pattern.total_stitches == int(np.count_nonzero(stitched))
-    codes = _codes(pattern)
-    assert len(set(codes)) == len(codes)
-
-
 def _assert_same_pattern(first: Pattern, second: Pattern) -> None:
     assert np.array_equal(first.grid, second.grid)
     assert first.grid.dtype == second.grid.dtype
@@ -114,7 +98,7 @@ def test_golden_four_stripes_give_exactly_those_four_threads() -> None:
         dmc_thread(code) for code in ("310", "321", "797", "Blanc")
     ]
     assert pattern.total_stitches == 800
-    _assert_counts_add_up(pattern)
+    assert_counts_add_up(pattern)
 
 
 def test_golden_grid_is_the_four_stripes_cell_for_cell() -> None:
@@ -133,7 +117,7 @@ def test_more_colours_allowed_than_present_gives_only_those_present() -> None:
     pattern = convert_image(_golden_image(), width=40, max_colours=10)
     assert sorted(_codes(pattern)) == sorted(["310", "Blanc", "321", "797"])
     assert len(pattern.key) == 4
-    _assert_counts_add_up(pattern)
+    assert_counts_add_up(pattern)
 
 
 # ----------------------------------------------------------------- snapping and merging
@@ -152,7 +136,7 @@ def test_two_colours_snapping_to_one_thread_merge_into_one_entry(
     assert _codes(pattern) == [code]
     assert pattern.key[0].stitches == 16
     assert np.array_equal(pattern.grid, np.zeros((2, 8), dtype=np.intp))
-    _assert_counts_add_up(pattern)
+    assert_counts_add_up(pattern)
 
 
 def test_single_colour_image_gives_one_entry_covering_every_cell() -> None:
@@ -160,7 +144,7 @@ def test_single_colour_image_gives_one_entry_covering_every_cell() -> None:
     assert _codes(pattern) == ["321"]
     assert pattern.key[0].stitches == 7 * 5
     assert pattern.total_stitches == 35
-    _assert_counts_add_up(pattern)
+    assert_counts_add_up(pattern)
 
 
 def test_one_colour_allowed_puts_every_cell_in_one_entry() -> None:
@@ -196,7 +180,7 @@ def test_gradient_never_exceeds_the_colour_limit_and_counts_add_up(max_colours: 
     pattern = convert_image(_gradient(), width=32, max_colours=max_colours)
     assert 1 <= len(pattern.key) <= max_colours
     assert pattern.total_stitches == 32 * 16
-    _assert_counts_add_up(pattern)
+    assert_counts_add_up(pattern)
 
 
 def _grey_ramp() -> Image.Image:
@@ -211,7 +195,7 @@ def test_centroids_snapping_together_still_give_the_colours_asked_for(max_colour
     pattern = convert_image(_grey_ramp(), width=64, max_colours=max_colours)
     assert len(pattern.key) == max_colours
     assert pattern.total_stitches == 64 * 4
-    _assert_counts_add_up(pattern)
+    assert_counts_add_up(pattern)
 
 
 def test_an_image_with_fewer_colours_than_asked_gives_only_those() -> None:
@@ -307,7 +291,7 @@ def test_grid_has_the_requested_width_and_the_image_aspect_ratio(
     assert pattern.grid.shape == (grid_size[1], grid_size[0])
     assert pattern.total_stitches == grid_size[0] * grid_size[1]
     assert _codes(pattern) == ["797"]
-    _assert_counts_add_up(pattern)
+    assert_counts_add_up(pattern)
 
 
 def test_tall_image_keeps_its_aspect_within_rounding() -> None:
@@ -362,7 +346,7 @@ def test_transparent_left_half_is_empty_and_out_of_the_key(transparent: Rgba) ->
     assert pattern.total_stitches == 16
     assert _code_grid(pattern) == [[""] * 4 + ["310"] * 4] * 4
     assert np.all(pattern.grid[:, :4] == EMPTY)
-    _assert_counts_add_up(pattern)
+    assert_counts_add_up(pattern)
 
 
 def test_colour_under_full_transparency_does_not_change_the_result() -> None:
@@ -398,7 +382,7 @@ def test_a_cell_is_stitched_from_alpha_128(alpha: int, stitched: bool) -> None:
         assert not pattern.key
         assert pattern.total_stitches == 0
         assert np.all(pattern.grid == EMPTY)
-    _assert_counts_add_up(pattern)
+    assert_counts_add_up(pattern)
 
 
 def test_fully_transparent_image_gives_an_empty_pattern_of_the_right_size() -> None:
@@ -516,7 +500,7 @@ def test_key_entry_of_2000_stitches_on_aida_14_carries_two_skeins() -> None:
     assert _codes(pattern) == ["321"]
     assert pattern.key[0].stitches == 2000
     assert pattern.key[0].skeins == 2
-    _assert_counts_add_up(pattern)
+    assert_counts_add_up(pattern)
 
 
 def test_key_skeins_follow_the_entry_stitch_count_and_fabric() -> None:
@@ -601,7 +585,7 @@ def test_kmeans_over_many_colour_bins_finds_the_two_groups() -> None:
     ]
     image = Image.fromarray(np.array([pixels], dtype=np.uint8))
     pattern = convert_image(image, width=len(pixels), max_colours=2)
-    _assert_counts_add_up(pattern)
+    assert_counts_add_up(pattern)
     assert sorted(_codes(pattern)) == ["321", "797"]
     assert _code_grid(pattern)[0] == ["321"] * 64 + ["797"] * 64
 
@@ -690,7 +674,7 @@ def test_scattered_thread_colours_land_cell_for_cell_around_transparent_cells() 
     )
     expected = [[EXACT_CODES[index] if index >= 0 else "" for index in row] for row in choice]
     assert _code_grid(pattern) == expected
-    _assert_counts_add_up(pattern)
+    assert_counts_add_up(pattern)
 
 
 def test_cells_of_one_colour_share_one_entry_in_a_noisy_image_with_transparency() -> None:
@@ -708,7 +692,7 @@ def test_cells_of_one_colour_share_one_entry_in_a_noisy_image_with_transparency(
     assert len(colours) > 12
     for colour in colours:
         assert len(np.unique(labels[np.all(rgb == colour, axis=1)])) == 1, colour
-    _assert_counts_add_up(pattern)
+    assert_counts_add_up(pattern)
 
 
 # ------------------------------------------------------------------- nearest centroid

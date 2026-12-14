@@ -243,6 +243,8 @@ describe("visibleWindow", () => {
       stitches: 1,
       skeins: 1,
       symbol: "A", symbol_ink: "white",
+      owned: 0,
+      to_buy: 1,
     };
     const grid = Array.from({ length: 1000 }, () => Array.from({ length: 1000 }, () => 0));
 
