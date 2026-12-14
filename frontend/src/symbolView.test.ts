@@ -14,6 +14,8 @@ function entry(symbol: string): KeyEntry {
     skeins: 1,
     symbol,
     symbol_ink: "white",
+    owned: 0,
+    to_buy: 1,
   };
 }
 

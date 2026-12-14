@@ -10,6 +10,7 @@ import {
   getLimits,
   inspectImage,
   PICTURE,
+  stashField,
   type Adjustments,
   type Change,
   type ChartLayoutReport,
@@ -53,6 +54,7 @@ import { PagePicker, SectionPreview } from "./PagePicker";
 import { PatternPreview } from "./PatternPreview";
 import { PDF_AUTO_PREVIEW_MAX_CELLS, PdfView, type PdfNote } from "./PdfView";
 import { StashSection, useStashStore } from "./StashManager";
+import type { Stash, StashState } from "./stashes";
 import { ThreadPicker } from "./ThreadPicker";
 
 /** The image and settings a preview was made from: the PDF is asked for with these. */
@@ -139,6 +141,17 @@ function sameSource(a: Source | null, b: Source): boolean {
   );
 }
 
+/** The active stash, if there is one. */
+function activeStash(state: StashState): Stash | null {
+  return state.stashes.find((stash) => stash.name === state.active) ?? null;
+}
+
+/** The `stash` setting for `state`: its active stash's threads, or "" for none. */
+function stashSetting(state: StashState): string {
+  const stash = activeStash(state);
+  return stash === null ? "" : stashField(stash.threads);
+}
+
 /** Hand the browser a file to save, through a temporary object URL. */
 function saveFile(file: Blob, name: string) {
   const url = URL.createObjectURL(file);
@@ -196,7 +209,7 @@ export function UploadForm() {
  * so a failed request is not retried until something changes.
  */
 function Converter({ limits }: { limits: Limits }) {
-  const [stashes, setStashes] = useStashStore();
+  const [stashes, saveStashState] = useStashStore();
   const { settings: ranges } = limits;
   const [inputs, setInputs] = useState<Inputs>(() => ({
     image: null,
@@ -210,6 +223,8 @@ function Converter({ limits }: { limits: Limits }) {
       readAs: PICTURE,
       crop: "",
       backgroundAsFabric: false,
+      stash: stashSetting(stashes),
+      stashOnly: false,
       ...(Object.fromEntries(ADJUSTMENTS.map((field) => [field, String(ranges[field].default)])) as Adjustments),
     },
     changes: [],
@@ -391,8 +406,25 @@ function Converter({ limits }: { limits: Limits }) {
     schedule();
   }
 
-  function changeSetting(key: Exclude<keyof Settings, "readAs" | "crop" | "backgroundAsFabric">, value: string) {
+  function changeSetting(
+    key: Exclude<keyof Settings, "readAs" | "crop" | "backgroundAsFabric" | "stash" | "stashOnly">,
+    value: string,
+  ) {
     changeSettings({ [key]: value });
+  }
+
+  /**
+   * Keep the stashes, and send the active one's threads as a setting: another stash, or
+   * new skeins, converts again. With none active, "Only threads from" goes off.
+   */
+  function changeStashes(next: StashState) {
+    saveStashState(next);
+    const stash = stashSetting(next);
+    const { settings: now } = latest.current;
+    const stashOnly = stash !== "" && now.stashOnly;
+    if (stash !== now.stash || stashOnly !== now.stashOnly) {
+      changeSettings({ stash, stashOnly });
+    }
   }
 
   /** The upload is refused and not (or cannot be) treated as a photo: nothing converts. */
@@ -856,7 +888,14 @@ function Converter({ limits }: { limits: Limits }) {
                   />
 
                   <h3 className="form-heading">Stash</h3>
-                  <StashSection state={stashes} onChange={setStashes} skeins={limits.stash.skeins} />
+                  <StashSection state={stashes} onChange={changeStashes} skeins={limits.stash.skeins} />
+                  {stashes.active !== null && (
+                    <Switch
+                      label={`Only threads from ${stashes.active}`}
+                      checked={settings.stashOnly}
+                      onChange={(on) => changeSettings({ stashOnly: on })}
+                    />
+                  )}
 
                   <h3 className="form-heading">Cleanup</h3>
                   <p className="field-hint">Each at 0 is off.</p>
@@ -988,6 +1027,7 @@ function Converter({ limits }: { limits: Limits }) {
         settings={settings}
         ranges={ranges}
         onReset={resetSetting}
+        stashName={stashes.active}
         changes={history.list}
         counts={counts}
         canUndo={canUndo(history)}
@@ -1013,6 +1053,7 @@ function Converter({ limits }: { limits: Limits }) {
         {preview !== null ? (
           <PatternPreview
             pattern={preview.pattern}
+            marked={preview.source.settings.stash !== ""}
             onReplace={setPicking}
             pdfView={<PdfView url={shownPdf?.url ?? null} note={pdfNote} />}
             onShowChange={(view) => setPdfVisible(view === "pdf")}
@@ -1039,6 +1080,7 @@ function Converter({ limits }: { limits: Limits }) {
       {picking !== null && (
         <ThreadPicker
           from={{ code: picking.code, name: picking.name, rgb: picking.rgb }}
+          stash={activeStash(stashes)}
           onPick={replaceWith}
           onClose={() => setPicking(null)}
         />
@@ -1046,6 +1088,7 @@ function Converter({ limits }: { limits: Limits }) {
       {pickingPaint && preview !== null && (
         <ThreadPicker
           paint={preview.pattern.key.map(({ code, name, rgb }) => ({ code, name, rgb }))}
+          stash={activeStash(stashes)}
           onPick={(thread) => {
             if (thread !== null) {
               setPaintThread(thread);

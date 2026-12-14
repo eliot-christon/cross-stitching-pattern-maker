@@ -8,8 +8,8 @@ import type { KeyEntry, Pattern } from "./pattern";
 import { PatternViewer, type ViewerEditing } from "./PatternViewer";
 
 const KEY: KeyEntry[] = [
-  { code: "321", name: "Red", rgb: [199, 43, 59], stitches: 1, skeins: 1, symbol: "Z", symbol_ink: "white" },
-  { code: "310", name: "Black", rgb: [0, 0, 0], stitches: 1, skeins: 1, symbol: "A", symbol_ink: "white" },
+  { code: "321", name: "Red", rgb: [199, 43, 59], stitches: 1, skeins: 1, symbol: "Z", symbol_ink: "white", owned: 0, to_buy: 1 },
+  { code: "310", name: "Black", rgb: [0, 0, 0], stitches: 1, skeins: 1, symbol: "A", symbol_ink: "white", owned: 0, to_buy: 1 },
 ];
 
 function makePattern(width: number, height: number, overrides: Partial<Pattern> = {}): Pattern {
@@ -27,6 +27,7 @@ function makePattern(width: number, height: number, overrides: Partial<Pattern> 
     isolated_stitches: { before: 0, after: 0 },
     converted: null,
     changed_cells: [],
+    shopping: { threads: 2, skeins: 2 },
     ...overrides,
   };
 }
@@ -267,8 +268,8 @@ describe("PatternViewer", () => {
   it("fills each cell with its thread and draws its symbol in the entry's ink", () => {
     const recording = stubCanvas();
     const key: KeyEntry[] = [
-      { code: "310", name: "Black", rgb: [0, 0, 0], stitches: 8, skeins: 1, symbol: "B", symbol_ink: "white" },
-      { code: "Blanc", name: "White", rgb: [252, 251, 248], stitches: 7, skeins: 1, symbol: "W", symbol_ink: "black" },
+      { code: "310", name: "Black", rgb: [0, 0, 0], stitches: 8, skeins: 1, symbol: "B", symbol_ink: "white", owned: 0, to_buy: 1 },
+      { code: "Blanc", name: "White", rgb: [252, 251, 248], stitches: 7, skeins: 1, symbol: "W", symbol_ink: "black", owned: 0, to_buy: 1 },
     ];
     const pattern = makePattern(4, 4, { key });
     pattern.grid = pattern.grid.map((row, r) => row.map((cell, c) => (r === 3 && c === 3 ? null : cell)));

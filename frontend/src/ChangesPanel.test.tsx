@@ -34,6 +34,8 @@ const PLAIN: Settings = {
   readAs: "picture",
   crop: "",
   backgroundAsFabric: false,
+  stash: "",
+  stashOnly: false,
   brightness: "0",
   contrast: "0",
   saturation: "0",
@@ -126,6 +128,28 @@ describe("ChangesPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "Turn off background as fabric" }));
     expect(props.onReset).toHaveBeenNthCalledWith(1, { crop: "" });
     expect(props.onReset).toHaveBeenNthCalledWith(2, { backgroundAsFabric: false });
+  });
+
+  it("chips Only threads from the stash while it is on, after the adjustments and before the background", () => {
+    const props = panel({
+      settings: { ...PLAIN, brightness: "10", stash: "[]", stashOnly: true, backgroundAsFabric: true },
+      stashName: "Home",
+    });
+
+    const chips = within(screen.getByRole("list", { name: "Settings changed" })).getAllByRole("listitem");
+    expect(chips.map((chip) => chip.textContent)).toEqual([
+      expect.stringContaining("Brightness"),
+      expect.stringContaining("Only threads from Home"),
+      expect.stringContaining("Background as fabric"),
+    ]);
+    fireEvent.click(screen.getByRole("button", { name: "Turn off only threads from Home" }));
+    expect(props.onReset).toHaveBeenCalledWith({ stashOnly: false });
+  });
+
+  it("chips nothing for a stash only sent to mark the key", () => {
+    panel({ settings: { ...PLAIN, stash: "[]", stashOnly: false }, stashName: "Home" });
+    expect(screen.queryByText(/Only threads from/)).toBeNull();
+    expect(screen.getByText("Nothing differs from the plain conversion.")).toBeVisible();
   });
 
   it("removes an entry, undoes, redoes and resets all through its buttons", () => {
