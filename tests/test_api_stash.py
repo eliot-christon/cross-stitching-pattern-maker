@@ -15,18 +15,20 @@ import numpy as np
 import pytest
 from api_helpers import (
     STRIPE_CODES,
+    assert_only_refused_as_no_image,
     cleanable,
     core_converted,
     grid_json,
     key_json,
     png,
+    schema_properties,
     shopping_json,
     stripes,
 )
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from cross_stitch.api.app import MAX_UPLOAD_BYTES, app
+from cross_stitch.api.app import app
 from cross_stitch.export import render_pdf
 from cross_stitch.pattern import Pattern, convert_image
 from cross_stitch.threads import Thread, dmc_thread, dmc_threads
@@ -229,14 +231,7 @@ def test_the_largest_upload_changes_and_stash_together_are_not_refused_for_their
         "changes": _padded([OK_REPLACE], limits["changes"]["max_bytes"]),
         "stash": _padded([_entry("310")], limits["stash"]["max_bytes"]),
     }
-    upload = b"\x00" * MAX_UPLOAD_BYTES
-    for route in ROUTES:
-        response = client.post(
-            route, data=fields, files={"image": ("image.png", upload, "image/png")}
-        )
-        # Not an image, but within every size limit.
-        assert response.status_code == 400, (route, response.status_code)
-        assert "image" in response.json()["detail"]
+    assert_only_refused_as_no_image(ROUTES, fields)
 
 
 # ------------------------------------------------------------------------------- errors
@@ -593,18 +588,9 @@ def test_the_pdf_with_a_stash_and_stash_only_off_is_the_pdf_with_none(
 # ---------------------------------------------------------------------------------- docs
 
 
-def _schema_properties(name: str) -> list[dict[str, Any]]:
-    schemas = app.openapi()["components"]["schemas"]
-    return [
-        schema["properties"][name]
-        for schema in schemas.values()
-        if name in schema.get("properties", {})
-    ]
-
-
 def test_stash_and_stash_only_are_described_in_the_docs() -> None:
     for name in ("stash", "stash_only"):
-        properties = _schema_properties(name)
+        properties = schema_properties(name)
         assert properties, name
         assert all(prop.get("description") for prop in properties), name
 

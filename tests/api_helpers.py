@@ -7,8 +7,10 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 import numpy as np
+from fastapi.testclient import TestClient
 from PIL import Image
 
+from cross_stitch.api.app import MAX_UPLOAD_BYTES, app
 from cross_stitch.export import pattern_symbols, symbol_ink
 from cross_stitch.pattern import EMPTY, Pattern, convert_image
 from cross_stitch.threads import dmc_thread
@@ -103,3 +105,26 @@ def shopping_json(key: Sequence[Mapping[str, Any]]) -> dict[str, int]:
         "threads": sum(1 for entry in key if entry["to_buy"] > 0),
         "skeins": sum(entry["to_buy"] for entry in key),
     }
+
+
+def assert_only_refused_as_no_image(routes: Sequence[str], fields: Mapping[str, str]) -> None:
+    """Each of `routes` refuses the largest upload it takes, sent with `fields`, only for
+    not being an image (a 400), so the request is within every size limit."""
+    client = TestClient(app)
+    upload = b"\x00" * MAX_UPLOAD_BYTES
+    for route in routes:
+        response = client.post(
+            route, data=fields, files={"image": ("image.png", upload, "image/png")}
+        )
+        assert response.status_code == 400, (route, response.status_code)
+        assert "image" in response.json()["detail"]
+
+
+def schema_properties(name: str) -> list[dict[str, Any]]:
+    """Every property called `name` in the API's OpenAPI schemas."""
+    schemas = app.openapi()["components"]["schemas"]
+    return [
+        schema["properties"][name]
+        for schema in schemas.values()
+        if name in schema.get("properties", {})
+    ]
